@@ -13,7 +13,16 @@ Work toward 2.3.1, a patch release.
 
 ### Changed
 
+* Reading a number too large for its kind from text, such as `1e999` into `real64` or `1e39` into `real32`, is an
+  error on every compiler, as the `cast` reference says. With gfortran, `cast` and `from_file` gave infinity, so a
+  gfortran program that reads such a number without `stat` now stops. `Inf` and `Infinity` still read as infinity, and
+  a number too small still reads as zero (#101).
+
 ### Fixed
+
+* Writing real or complex numbers to a text file could crash with ifx 2026.3, which was released after 2.3.0. ifx
+  2026.3 can corrupt memory when it writes to a whole allocatable string, so the library now writes to substrings
+  (#107).
 
 ### Tested platforms
 

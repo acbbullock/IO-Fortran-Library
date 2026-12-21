@@ -205,7 +205,8 @@ pairs, e.g. `(2.45,3.45)`.
 Empty cells: an empty or blank cell in `real` or `complex` data reads as
 NaN, including a cell missing from a short row. For `integer` data, which
 has no NaN, it is an error. Any other text that is not a valid number is
-an error, and `errmsg` gives the text with its row and column.
+an error, including a number too large for the kind, such as `1e39` for
+`real32`, and `errmsg` gives the text with its row and column.
 
 Format: `format` is `optional`, and may be `"text"`, `"binary"`, `"npy"` or `"npz"`. If
 it is not present, the format comes from the [file extension](../UserInfo/file-ext.html).
