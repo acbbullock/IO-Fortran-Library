@@ -291,9 +291,11 @@ submodule (io_fortran_lib) io_internal
 
     allocate( character(len=w*min(size(x), CHUNK)) :: chunk_text )
 
+    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
+    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
     do j = 0, size(x) - 1, CHUNK                       ! One `write` formats a chunk of numbers, each in a w-wide field
       n = min(CHUNK, size(x) - j)
-      write(unit=chunk_text, fmt=edit, decimal=decimal) x(j+1:j+n)
+      write(unit=chunk_text(:n*w), fmt=edit, decimal=decimal) x(j+1:j+n)
 
       do i = 1, n
         if ( ieee_is_finite(x(j+i)) .and. (x(j+i) /= 0e0_r128) ) then
@@ -335,9 +337,11 @@ submodule (io_fortran_lib) io_internal
 
     allocate( character(len=w*min(size(x), CHUNK)) :: chunk_text )
 
+    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
+    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
     do j = 0, size(x) - 1, CHUNK                       ! One `write` formats a chunk of numbers, each in a w-wide field
       n = min(CHUNK, size(x) - j)
-      write(unit=chunk_text, fmt=edit, decimal=decimal) x(j+1:j+n)
+      write(unit=chunk_text(:n*w), fmt=edit, decimal=decimal) x(j+1:j+n)
 
       do i = 1, n
         if ( ieee_is_finite(x(j+i)) .and. (x(j+i) /= 0e0_r64) ) then
@@ -378,9 +382,11 @@ submodule (io_fortran_lib) io_internal
 
     allocate( character(len=w*min(size(x), CHUNK)) :: chunk_text )
 
+    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
+    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
     do j = 0, size(x) - 1, CHUNK                       ! One `write` formats a chunk of numbers, each in a w-wide field
       n = min(CHUNK, size(x) - j)
-      write(unit=chunk_text, fmt=edit, decimal=decimal) x(j+1:j+n)
+      write(unit=chunk_text(:n*w), fmt=edit, decimal=decimal) x(j+1:j+n)
 
       do i = 1, n
         if ( ieee_is_finite(x(j+i)) .and. (x(j+i) /= 0e0_r32) ) then
@@ -1167,12 +1173,12 @@ submodule (io_fortran_lib) io_internal
         n = max(d + floor(log10(abs(x))) + 1, 1)
 
         allocate( character(len=n+E_DIGITS+8) :: text )
-        write(unit=text, fmt=e_edit(len(text), n-1, E_DIGITS), decimal=decimal) x
+        write(unit=text(:), fmt=e_edit(len(text), n-1, E_DIGITS), decimal=decimal) x
         text = small_f_text(trim(adjustl(text)), d); return
       end if
 
       allocate( character(len=max(e,1)+d+4) :: text )
-      write(unit=text, fmt=f_edit(len(text), d), decimal=decimal) x
+      write(unit=text(:), fmt=f_edit(len(text), d), decimal=decimal) x
       text = trim(adjustl(text))
     end if
   end function real_text_r128
@@ -1239,12 +1245,12 @@ submodule (io_fortran_lib) io_internal
         n = max(d + floor(log10(abs(x))) + 1, 1)
 
         allocate( character(len=n+E_DIGITS+8) :: text )
-        write(unit=text, fmt=e_edit(len(text), n-1, E_DIGITS), decimal=decimal) x
+        write(unit=text(:), fmt=e_edit(len(text), n-1, E_DIGITS), decimal=decimal) x
         text = small_f_text(trim(adjustl(text)), d); return
       end if
 
       allocate( character(len=max(e,1)+d+4) :: text )
-      write(unit=text, fmt=f_edit(len(text), d), decimal=decimal) x
+      write(unit=text(:), fmt=f_edit(len(text), d), decimal=decimal) x
       text = trim(adjustl(text))
     end if
   end function real_text_r64
@@ -1310,12 +1316,12 @@ submodule (io_fortran_lib) io_internal
         n = max(d + floor(log10(abs(x))) + 1, 1)
 
         allocate( character(len=n+E_DIGITS+8) :: text )
-        write(unit=text, fmt=e_edit(len(text), n-1, E_DIGITS), decimal=decimal) x
+        write(unit=text(:), fmt=e_edit(len(text), n-1, E_DIGITS), decimal=decimal) x
         text = small_f_text(trim(adjustl(text)), d); return
       end if
 
       allocate( character(len=max(e,1)+d+4) :: text )
-      write(unit=text, fmt=f_edit(len(text), d), decimal=decimal) x
+      write(unit=text(:), fmt=f_edit(len(text), d), decimal=decimal) x
       text = trim(adjustl(text))
     end if
   end function real_text_r32

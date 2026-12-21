@@ -50,6 +50,10 @@ code, so they can affect programs that use it:
   gives wrong values. Assign the elements individually instead.
 * `gfortran` 15 and 16: an assignment such as `a = [a(3), a(2), a(1)]`,
   for such a type, gives wrong values. Assign through a temporary array.
+* `ifx` 2026.3: writing to a whole `character(len=:), allocatable` variable
+  as an internal file, such as `write(text, "(*(es27.16e3))") x`, can
+  corrupt memory and crash the program when a later write is shorter than
+  an earlier one. Write to a substring, `text(:)`, instead.
 * `gfortran` on Windows (MinGW with the Universal C Runtime, any version):
   formatted I/O reads freed memory, so a program that does a lot of it,
   such as one that converts many numbers with `str`, `String` or `cast`,
