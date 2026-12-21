@@ -30,6 +30,7 @@ contains
     call suite%add("cast_real_two_values", cast_real_two_values, expect=STOPS)
     call suite%add("cast_real_trailing_junk", cast_real_trailing_junk, expect=STOPS)
     call suite%add("cast_real_slash", cast_real_slash, expect=STOPS)
+    call suite%add("cast_real_overflow", cast_real_overflow, expect=STOPS)
     call suite%add("cast_bad_complex", cast_bad_complex, expect=STOPS)
     call suite%add("cast_invalid_fmt", cast_invalid_fmt, expect=STOPS)
     call suite%add("cast_invalid_locale", cast_invalid_locale, expect=STOPS)
@@ -38,6 +39,7 @@ contains
     call suite%add("cast_int_hex", cast_int_hex)
     call suite%add("cast_real_valid", cast_real_valid)
     call suite%add("cast_real_stat", cast_real_stat)
+    call suite%add("cast_real_overflow_stat", cast_real_overflow_stat)
     call suite%add("cast_real_wrong_decimal_mark", cast_real_wrong_decimal_mark)
     call suite%add("cast_real_hex", cast_real_hex)
     call suite%add("cast_complex_valid", cast_complex_valid)
@@ -119,6 +121,13 @@ contains
 
     call cast("/", into=x)
   end subroutine cast_real_slash
+
+  subroutine cast_real_overflow()
+    !! gfortran reads a number too large for its kind as infinity, where ifx and flang give an error (#101).
+    real(real64) :: x
+
+    call cast("1e999", into=x)
+  end subroutine cast_real_overflow
 
   subroutine cast_bad_complex()
     complex(real32) :: z
@@ -216,6 +225,33 @@ contains
     call cast_r64_fails("1e", "US"); call cast_r64_fails("1e+", "US"); call cast_r64_fails("1.2.3", "US")
     call cast_r64_fails("+", "US"); call cast_r64_fails("1e5x", "US"); call cast_r64_fails("NaNN", "US")
   end subroutine cast_real_stat
+
+  subroutine cast_real_overflow_stat()
+    !! A number too large for its kind is an error on every compiler (#101). One too small reads as zero.
+    integer         :: st
+    real(real32)    :: x32
+    real(real64)    :: x
+    complex(real32) :: z
+
+    st = 0
+
+    call cast_r64_fails("1e999", "US"); call cast_r64_fails("-1e999", "US"); call cast_r64_fails("+1E999", "US")
+    call cast_r64_fails(" 1d999 ", "US"); call cast_r64_fails("1,5e999", "EU"); call cast_r64_fails("2e308", "US")
+    call cast_r64_fails(repeat("9", 400), "US"); call cast_r64_fails("."//repeat("9", 9)//"e999", "US")
+    call cast_c32_fails("(1e39,1)", ""); call cast_c32_fails("(1,-1e39)", ""); call cast_c32_fails("1+1e39j", "j")
+
+    call cast("1e39", into=x32, stat=st); call check((st /= 0) .and. (x32 == 0.0), "Too large for real32.")
+    call cast("-1e39", into=x32, stat=st); call check((st /= 0) .and. (x32 == 0.0), "Too negative for real32.")
+    call cast("1e39", into=x, stat=st); call check((st == 0) .and. (x > 9e38_real64), "In range for real64.")
+    call cast(str(huge(x)), into=x, stat=st); call check((st == 0) .and. (x == huge(x)), "Largest real64.")
+    call cast(str(-huge(x32)), into=x32, stat=st); call check((st == 0) .and. (x32 == -huge(x32)), "Lowest real32.")
+    call cast("1e-999", into=x, stat=st); call check((st == 0) .and. (x == 0.0_real64), "Too small is zero.")
+
+    call cast("+Inf", into=x, stat=st); call check((st == 0) .and. (x > huge(x)), "+Inf is not an overflow.")
+    call cast("-INFINITY", into=x, stat=st); call check((st == 0) .and. (x < -huge(x)), "Nor is -INFINITY.")
+    call cast("(Inf,-inf)", into=z, stat=st)
+    call check((st == 0) .and. (z%re > huge(x32)) .and. (z%im < -huge(x32)), "Nor are infinite parts.")
+  end subroutine cast_real_overflow_stat
 
   subroutine cast_real_wrong_decimal_mark()
     call cast_r64_fails("1,5", "US"); call cast_r64_fails("1.5", "EU")
