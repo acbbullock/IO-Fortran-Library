@@ -7,6 +7,16 @@ breaking changes first. The
 [releases page](https://github.com/acbbullock/IO-Fortran-Library/releases)
 has the same notes, along with the pre-releases.
 
+## Unreleased
+
+Work toward 2.3.1, a patch release.
+
+### Changed
+
+### Fixed
+
+### Tested platforms
+
 ## [2.3.0](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.0) - 2026-11-09
 
 A performance release. The benchmarks added in 2.2 found where the library was slower than plain Fortran, and 2.3
