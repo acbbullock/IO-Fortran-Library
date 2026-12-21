@@ -24,6 +24,13 @@ submodule (io_fortran_lib) io_internal
     module procedure complex_text_c64, complex_text_c32
   end interface complex_text
 
+  interface overflowed
+#ifdef IOFL_HAS_R128
+    module procedure overflowed_r128
+#endif
+    module procedure overflowed_r64, overflowed_r32
+  end interface overflowed
+
   ! Definitions and interfaces ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   character(len=1), parameter :: DIGITS_A(0:15) = ["0","1","2","3","4","5","6","7","8","9","a","b","c","d","e","f"]
 
@@ -764,7 +771,11 @@ submodule (io_fortran_lib) io_internal
       read(unit=buffer(:pos-1), fmt=*, decimal=decimal, iostat=status) values(:m)
 
       if ( status == 0 ) then
-        into(which(:m)) = values(:m); cell_stat(which(:m)) = 0
+        do j = 1, m
+          i = which(j)
+          if ( overflowed(values(j), cells(i)%buf(lefts(j):rights(j))) ) cycle      ! Already set to zero and READ_ERR
+          into(i) = values(j); cell_stat(i) = 0
+        end do
       else
         do j = 1, m
           i = which(j)
@@ -834,7 +845,11 @@ submodule (io_fortran_lib) io_internal
       read(unit=buffer(:pos-1), fmt=*, decimal=decimal, iostat=status) values(:m)
 
       if ( status == 0 ) then
-        into(which(:m)) = values(:m); cell_stat(which(:m)) = 0
+        do j = 1, m
+          i = which(j)
+          if ( overflowed(values(j), cells(i)%buf(lefts(j):rights(j))) ) cycle      ! Already set to zero and READ_ERR
+          into(i) = values(j); cell_stat(i) = 0
+        end do
       else
         do j = 1, m
           i = which(j)
@@ -903,7 +918,11 @@ submodule (io_fortran_lib) io_internal
       read(unit=buffer(:pos-1), fmt=*, decimal=decimal, iostat=status) values(:m)
 
       if ( status == 0 ) then
-        into(which(:m)) = values(:m); cell_stat(which(:m)) = 0
+        do j = 1, m
+          i = which(j)
+          if ( overflowed(values(j), cells(i)%buf(lefts(j):rights(j))) ) cycle      ! Already set to zero and READ_ERR
+          into(i) = values(j); cell_stat(i) = 0
+        end do
       else
         do j = 1, m
           i = which(j)
@@ -1760,6 +1779,10 @@ submodule (io_fortran_lib) io_internal
 
     read(unit=text(l:r), fmt=*, decimal=decimal, iostat=status) value
 
+    if ( status == 0 ) then
+      if ( overflowed(value, text(l:r)) ) status = READ_ERR
+    end if
+
     if ( status /= 0 ) then
       value = 0e0_r128; status = READ_ERR
     end if
@@ -1791,6 +1814,10 @@ submodule (io_fortran_lib) io_internal
 
     read(unit=text(l:r), fmt=*, decimal=decimal, iostat=status) value
 
+    if ( status == 0 ) then
+      if ( overflowed(value, text(l:r)) ) status = READ_ERR
+    end if
+
     if ( status /= 0 ) then
       value = 0e0_r64; status = READ_ERR
     end if
@@ -1821,10 +1848,67 @@ submodule (io_fortran_lib) io_internal
 
     read(unit=text(l:r), fmt=*, decimal=decimal, iostat=status) value
 
+    if ( status == 0 ) then
+      if ( overflowed(value, text(l:r)) ) status = READ_ERR
+    end if
+
     if ( status /= 0 ) then
       value = 0e0_r32; status = READ_ERR
     end if
   end subroutine parse_real_r32
+
+#ifdef IOFL_HAS_R128
+  pure function overflowed_r128(value, text) result(overflow)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds whether `text`, which `is_real_text` accepts and which was read as `value`, is a finite number too large
+    !! for the kind. The standard leaves this to the compiler: gfortran reads infinity, and ifx and flang give an error.
+    !! Only "Inf" and "Infinity" have an "i" in their first two characters, after an optional sign.
+    !-------------------------------------------------------------------------------------------------------------------
+    real(r128),        intent(in) :: value
+    character(len=*), intent(in) :: text
+    logical                      :: overflow
+
+    overflow = .false.
+    if ( ieee_is_finite(value) ) return
+    if ( ieee_is_nan(value) ) return
+
+    overflow = scan(text(:min(len(text), 2)), "iI") == 0
+  end function overflowed_r128
+#endif
+
+  pure function overflowed_r64(value, text) result(overflow)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds whether `text`, which `is_real_text` accepts and which was read as `value`, is a finite number too large
+    !! for the kind. The standard leaves this to the compiler: gfortran reads infinity, and ifx and flang give an error.
+    !! Only "Inf" and "Infinity" have an "i" in their first two characters, after an optional sign.
+    !-------------------------------------------------------------------------------------------------------------------
+    real(r64),        intent(in) :: value
+    character(len=*), intent(in) :: text
+    logical                      :: overflow
+
+    overflow = .false.
+    if ( ieee_is_finite(value) ) return
+    if ( ieee_is_nan(value) ) return
+
+    overflow = scan(text(:min(len(text), 2)), "iI") == 0
+  end function overflowed_r64
+
+  pure function overflowed_r32(value, text) result(overflow)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds whether `text`, which `is_real_text` accepts and which was read as `value`, is a finite number too large
+    !! for the kind. The standard leaves this to the compiler: gfortran reads infinity, and ifx and flang give an error.
+    !! Only "Inf" and "Infinity" have an "i" in their first two characters, after an optional sign.
+    !-------------------------------------------------------------------------------------------------------------------
+    real(r32),        intent(in) :: value
+    character(len=*), intent(in) :: text
+    logical                      :: overflow
+
+    overflow = .false.
+    if ( ieee_is_finite(value) ) return
+    if ( ieee_is_nan(value) ) return
+
+    overflow = scan(text(:min(len(text), 2)), "iI") == 0
+  end function overflowed_r32
 
 #ifdef IOFL_HAS_R128
   pure subroutine parse_complex_c128(text, decimal, fmt, im, value, status)
