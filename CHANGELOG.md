@@ -17,6 +17,9 @@ Work toward 2.3.1, a patch release.
 
 ### Tested platforms
 
+* CI now runs the tests with ifx 2026.2 and 2026.3, installed from Intel's apt repository, as well as 2025.3 and
+  2026.1. The crash in #107 would have shown up there (#63).
+
 ## [2.3.0](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.0) - 2026-11-09
 
 A performance release. The benchmarks added in 2.2 found where the library was slower than plain Fortran, and 2.3
