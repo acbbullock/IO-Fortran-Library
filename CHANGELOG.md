@@ -15,6 +15,10 @@ Work toward 2.3.1, a patch release.
 
 ### Fixed
 
+* Writing real or complex numbers to a text file could crash with ifx 2026.3, which was released after 2.3.0. ifx
+  2026.3 can corrupt memory when it writes to a whole allocatable string, so the library now writes to substrings
+  (#107).
+
 ### Tested platforms
 
 ## [2.3.0](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.0) - 2026-11-09
