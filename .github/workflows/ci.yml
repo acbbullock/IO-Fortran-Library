@@ -30,14 +30,32 @@ jobs:
           - { compiler: intel, version: "2026.1", fpm: ifx, flags: "-stand f18 -O2" }
           - { compiler: intel, version: "2026.1", fpm: ifx, label: "runtime checks",
               flags: "-stand f18 -check all -check nouninit -O0 -g -traceback -assume byterecl" }
+          # setup-fortran has no ifx after 2026.1, so these come from Intel's apt repository. The Fortran package has no
+          # icx, which fpm pairs with ifx, so gcc compiles the tests' C file, which is empty on Linux.
+          - { compiler: intel, version: "2026.2", fpm: ifx, apt: true, flags: "-stand f18 -O2", cc: gcc }
+          - { compiler: intel, version: "2026.3", fpm: ifx, apt: true, flags: "-stand f18 -O2", cc: gcc }
           - { compiler: flang, version: "23", fpm: flang, flags: "-O2" }
     steps:
       - uses: actions/checkout@v7
       - uses: fortran-lang/setup-fortran@v1
-        if: matrix.toolchain.compiler != 'flang'
+        if: matrix.toolchain.compiler != 'flang' && !matrix.toolchain.apt
         with:
           compiler: ${{ matrix.toolchain.compiler }}
           version: ${{ matrix.toolchain.version }}
+      - name: Install ifx from apt.repos.intel.com
+        if: matrix.toolchain.apt
+        run: |
+          v=${{ matrix.toolchain.version }}
+          curl -fsSL https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS.PUB |
+            sudo tee /etc/apt/keyrings/intel-oneapi.asc > /dev/null
+          echo "deb [arch=amd64 signed-by=/etc/apt/keyrings/intel-oneapi.asc] https://apt.repos.intel.com/oneapi all main" |
+            sudo tee /etc/apt/sources.list.d/intel-oneapi.list
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends "intel-oneapi-compiler-fortran-$v"
+          root=/opt/intel/oneapi/compiler/$v
+          "$root/bin/ifx" --version
+          echo "$root/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
       # setup-fortran checks for the release by grepping apt.llvm.org's dists listing, which is now
       # served compressed, so the check fails although the packages exist. Install them directly.
       - name: Install LLVM Flang from apt.llvm.org
@@ -53,7 +71,9 @@ jobs:
         with:
           fpm-version: v${{ env.IOFL_FPM_VERSION }}
       - name: Run tests
-        run: fpm test --compiler ${{ matrix.toolchain.fpm }} --flag "${{ matrix.toolchain.flags }}"
+        run: >-
+          fpm test --compiler ${{ matrix.toolchain.fpm }} --flag "${{ matrix.toolchain.flags }}"
+          ${{ matrix.toolchain.cc && format('--c-compiler {0}', matrix.toolchain.cc) || '' }}
 
   arm64:
     name: ubuntu-24.04-arm ${{ matrix.compiler }}
