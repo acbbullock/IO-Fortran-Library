@@ -22,6 +22,7 @@ contains
     call suite%add("from_file_bad_number_stat", from_file_bad_number_stat)
     call suite%add("from_file_bad_number", from_file_bad_number, expect=STOPS)
     call suite%add("from_file_bad_number_location", from_file_bad_number_location)
+    call suite%add("from_file_overflow_location", from_file_overflow_location)
     call suite%add("from_file_many_cells_match_cast", from_file_many_cells_match_cast)
     call suite%add("from_file_many_cells_eu", from_file_many_cells_eu)
     call suite%add("from_file_bad_cell_int", from_file_bad_cell_int)
@@ -119,6 +120,28 @@ contains
     call check(index(msg, "oops") > 0, "The message should name the text.")
     call check(index(msg, "row 2, column 2") > 0, "The message should name the location.")
   end subroutine from_file_bad_number_location
+
+  subroutine from_file_overflow_location()
+    !! A number too large for the kind is an error with its location on every compiler (#101), but "Inf" is a value.
+    character(len=:), allocatable :: file
+    character(len=512)            :: msg
+    integer                       :: st
+    real(real64), allocatable     :: m2(:,:)
+    real(real32), allocatable     :: s2(:,:)
+
+    file = scratch(); st = 0; msg = ""
+
+    call write_raw(file//".csv", "1,Inf"//IOFL_LF//"-1e39,4"//IOFL_LF)
+
+    call from_file(file//".csv", into=m2, stat=st, errmsg=msg)
+    call check(st == 0, "Every number is in range for real64: "//trim(msg))
+    call check((m2(1,2) > huge(m2)) .and. (m2(2,1) < -9e38_real64), "The values should be read.")
+
+    call from_file(file//".csv", into=s2, stat=st, errmsg=msg)
+    call check(st /= 0, "A number too large for real32 should be reported through stat.")
+    call check(index(msg, "-1e39") > 0, "The message should name the text: "//trim(msg))
+    call check(index(msg, "row 2, column 1") > 0, "The message should name the location: "//trim(msg))
+  end subroutine from_file_overflow_location
 
   subroutine from_file_many_cells_match_cast()
     !! `from_file` reads many cells of a column in one statement. Each cell should still read as `cast` reads it alone,

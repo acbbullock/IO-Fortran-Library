@@ -24,7 +24,7 @@ Add the library to your [fpm](https://fpm.fortran-lang.org) project's
 
 ```toml
 [dependencies]
-IO-Fortran-Library = { git="https://github.com/acbbullock/IO-Fortran-Library", tag="v2.3.0" }
+IO-Fortran-Library = { git="https://github.com/acbbullock/IO-Fortran-Library", tag="v2.3.1" }
 ```
 
 Then `use io_fortran_lib`. This program writes an array to a CSV file and
@@ -142,7 +142,9 @@ Writing a CSV file now takes 1.2–2 times as long as plain formatted
 output, not 4–6 times. Binary and NumPy files match plain stream I/O on
 every compiler. The
 [benchmarks](https://acbbullock.github.io/IO-Fortran-Library/doc/page/Examples/benchmark.html)
-compare it with plain Fortran.
+compare it with plain Fortran. Version 2.3.1 fixes a crash with `ifx`
+2026.3, and makes reading a number too large for its kind an error on
+every compiler.
 
 ## Citing
 

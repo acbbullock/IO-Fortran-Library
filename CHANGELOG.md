@@ -7,6 +7,30 @@ breaking changes first. The
 [releases page](https://github.com/acbbullock/IO-Fortran-Library/releases)
 has the same notes, along with the pre-releases.
 
+## [2.3.1](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.1) - 2026-12-21
+
+A patch release. It fixes a crash with ifx 2026.3 when writing real or complex numbers to a text file, so anyone using
+that compiler should upgrade. It also makes reading a number too large for its kind an error on every compiler, which
+changes the result with gfortran. Otherwise, code written for 2.0 to 2.3 works as before.
+
+### Changed
+
+* Reading a number too large for its kind from text, such as `1e999` into `real64` or `1e39` into `real32`, is an
+  error on every compiler, as the `cast` reference says. With gfortran, `cast` and `from_file` gave infinity, so a
+  gfortran program that reads such a number without `stat` now stops. `Inf` and `Infinity` still read as infinity, and
+  a number too small still reads as zero (#101).
+
+### Fixed
+
+* Writing real or complex numbers to a text file could crash with ifx 2026.3, which was released after 2.3.0. ifx
+  2026.3 can corrupt memory when it writes to a whole allocatable string, so the library now writes to substrings
+  (#107).
+
+### Tested platforms
+
+* CI now runs the tests with ifx 2026.2 and 2026.3, installed from Intel's apt repository, as well as 2025.3 and
+  2026.1. The crash in #107 would have shown up there (#63).
+
 ## [2.3.0](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.0) - 2026-11-09
 
 A performance release. The benchmarks added in 2.2 found where the library was slower than plain Fortran, and 2.3
