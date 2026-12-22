@@ -156,7 +156,8 @@ courses or users you know of. -->
 
 The 2.x releases make the library ready for wider adoption. They add a documented reference for every procedure,
 twelve runnable examples, a changelog, contribution and security guidelines, test-coverage reports, and the
-reproducible benchmark above.
+reproducible benchmark above. In December 2026, the library was accepted into the Fortran-lang package index
+[@packageindex], which requires packages to be mature, original and openly licensed.
 
 # AI usage disclosure
 
