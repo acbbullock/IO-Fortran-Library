@@ -165,15 +165,17 @@ reproducible benchmark above. In December 2026, the library was accepted into th
 1.x sentence. -->
 
 - **Versions 1.0 to 1.3 (2022–2024)** were written by the author without generative AI.
-- **Versions 2.0 to 2.3 (November 2026)** were developed with Claude Code, using Anthropic's Claude Opus 5.5 model.
-  The tool wrote code, tests, continuous-integration configuration, documentation and changelog entries under the
-  author's direction. Commits it contributed carry a `Co-Authored-By` trailer.
+- **Versions 2.0 to 2.3.1 (November and December 2026)** were developed with Claude Code, using Anthropic's Claude
+  Opus 5.5 model up to version 2.3.0 and Claude Opus 5.6 for version 2.3.1. The tool wrote code, tests,
+  continuous-integration configuration, documentation and changelog entries under the author's direction. Commits it
+  contributed carry a `Co-Authored-By` trailer that names the model.
 - **Design decisions** were made by the author. These include the scope of each release, the error-handling policy,
   the `.npz` interface and the set of supported compilers.
 - **Review and verification.** The author reviewed the changes, and every change went through a pull request. A pull
   request was merged only after the full test suite passed on three compilers and six platforms. Files were checked
   with NumPy, and performance claims were checked with the benchmark program, which verifies its results exactly.
-- **This paper** was drafted with the same tool, then reviewed and revised by the author.
+- **This paper** was drafted with Claude Opus 5.5 and edited with Claude Opus 5.6, both in Claude Code, then reviewed
+  and revised by the author.
 
 # Acknowledgements
 
