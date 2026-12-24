@@ -7,9 +7,10 @@ breaking changes first. The
 [releases page](https://github.com/acbbullock/IO-Fortran-Library/releases)
 has the same notes, along with the pre-releases.
 
-## Unreleased
+## [2.3.2](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.2) - 2026-12-24
 
-Work toward 2.3.2, a patch release.
+A patch release. It fixes crashes with flang when reading, printing or writing a lot of text, so anyone using that
+compiler should upgrade. Nothing changes with other compilers, and code written for 2.0 to 2.3 works as before.
 
 ### Fixed
 
