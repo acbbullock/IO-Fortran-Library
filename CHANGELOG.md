@@ -13,6 +13,11 @@ Work toward 2.3.2, a patch release.
 
 ### Fixed
 
+* With flang, several operations on a lot of text ended with a segmentation fault: reading a file with many quoted
+  cells with `read_file` or `from_file`, printing an array with many rows with `aprint`, and writing a `logical` or
+  text array with many columns and numbered headers with `to_file`. flang 23 can keep the memory for joined text on the
+  stack until a procedure returns, so the library no longer joins text that way in these loops (#113).
+
 ## [2.3.1](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.1) - 2026-12-21
 
 A patch release. It fixes a crash with ifx 2026.3 when writing real or complex numbers to a text file, so anyone using

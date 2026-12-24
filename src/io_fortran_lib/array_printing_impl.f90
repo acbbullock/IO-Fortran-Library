@@ -963,14 +963,14 @@ submodule (io_fortran_lib) io_array_printing
     do i = lbound(x, dim=1), ubound(x, dim=1)
       if ( i == lbound(x, dim=1) ) then
         if ( i == ubound(x, dim=1) ) then
-          rows(i)%buf = LF//'    '//adjustl( x(i) )//LF; rows(i)%n = len(rows(i)%buf, kind=i64)
+          call set_text(rows(i), LF//'    ', adjustl( x(i) ), LF)
         else
-          rows(i)%buf = LF//'    '//adjustl( x(i) ); rows(i)%n = len(rows(i)%buf, kind=i64)
+          call set_text(rows(i), LF//'    ', adjustl( x(i) ))
         end if
       else if ( i == ubound(x, dim=1) ) then
-        rows(i)%buf = '    '//adjustl( x(i) )//LF; rows(i)%n = len(rows(i)%buf, kind=i64)
+        call set_text(rows(i), '    ', adjustl( x(i) ), LF)
       else
-        rows(i)%buf = '    '//adjustl( x(i) ); rows(i)%n = len(rows(i)%buf, kind=i64)
+        call set_text(rows(i), '    ', adjustl( x(i) ))
       end if
     end do
 
@@ -990,14 +990,14 @@ submodule (io_fortran_lib) io_array_printing
     do i = lbound(x, dim=1), ubound(x, dim=1)
       if ( i == lbound(x, dim=1) ) then
         if ( i == ubound(x, dim=1) ) then
-          rows(i)%buf = LF//'    '//accum( x(i,:) )//LF; rows(i)%n = len(rows(i)%buf, kind=i64)
+          call set_text(rows(i), LF//'    ', accum( x(i,:) ), LF)
         else
-          rows(i)%buf = LF//'    '//accum( x(i,:) ); rows(i)%n = len(rows(i)%buf, kind=i64)
+          call set_text(rows(i), LF//'    ', accum( x(i,:) ))
         end if
       else if ( i == ubound(x, dim=1) ) then
-        rows(i)%buf = '    '//accum( x(i,:) )//LF; rows(i)%n = len(rows(i)%buf, kind=i64)
+        call set_text(rows(i), '    ', accum( x(i,:) ), LF)
       else
-        rows(i)%buf = '    '//accum( x(i,:) ); rows(i)%n = len(rows(i)%buf, kind=i64)
+        call set_text(rows(i), '    ', accum( x(i,:) ))
       end if
     end do
 

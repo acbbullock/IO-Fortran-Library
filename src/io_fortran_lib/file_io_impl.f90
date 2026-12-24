@@ -6098,7 +6098,7 @@ submodule (io_fortran_lib) io_file
     if ( first == 2 ) then
       do j = 1, ncols
         if ( (size(header) == 1) .and. numbered ) then
-          cells(1,j)%buf = trim(header(1))//str(j)
+          call set_text(cells(1,j), trim(header(1)), str(j))
         else if ( size(header) == 1 ) then
           cells(1,j)%buf = trim(header(1))
         else
