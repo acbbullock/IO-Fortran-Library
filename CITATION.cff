@@ -10,9 +10,9 @@ authors:
   - given-names: "Austin Chase"
     family-names: "Bullock"
     orcid: "https://orcid.org/0009-0009-5129-5260"
-version: "2.3.1"
+version: "2.3.2"
 doi: 10.5281/zenodo.24068278
-date-released: "2026-12-21"
+date-released: "2026-12-24"
 license: MIT
 repository-code: "https://github.com/acbbullock/IO-Fortran-Library"
 url: "https://acbbullock.github.io/IO-Fortran-Library/"

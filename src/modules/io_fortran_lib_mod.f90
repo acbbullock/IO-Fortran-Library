@@ -515,6 +515,17 @@ module io_fortran_lib
       integer, intent(in) :: unit
     end subroutine close_quietly
 
+    pure recursive module subroutine set_text(cell, first, second, third)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Sets `cell` to its arguments, joined together. Use this rather than `cell%buf = first//second` in a loop: if
+      !! the loop has a branch in it, flang 23 keeps the memory for each `//` on the stack until the procedure returns,
+      !! so a long loop runs out of stack (#113).
+      !-----------------------------------------------------------------------------------------------------------------
+      type(String),     intent(inout)        :: cell
+      character(len=*), intent(in)           :: first, second
+      character(len=*), intent(in), optional :: third
+    end subroutine set_text
+
     recursive module subroutine read_line(self, unit, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
       !! Reads the next record from a formatted, connected `unit` into `self`. At the end of the file, `stat` satisfies
