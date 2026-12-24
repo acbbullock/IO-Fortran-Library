@@ -24,7 +24,7 @@ Add the library to your [fpm](https://fpm.fortran-lang.org) project's
 
 ```toml
 [dependencies]
-IO-Fortran-Library = { git="https://github.com/acbbullock/IO-Fortran-Library", tag="v2.3.1" }
+IO-Fortran-Library = { git="https://github.com/acbbullock/IO-Fortran-Library", tag="v2.3.2" }
 ```
 
 Then `use io_fortran_lib`. This program writes an array to a CSV file and
@@ -144,7 +144,7 @@ every compiler. The
 [benchmarks](https://acbbullock.github.io/IO-Fortran-Library/doc/page/Examples/benchmark.html)
 compare it with plain Fortran. Version 2.3.1 fixes a crash with `ifx`
 2026.3, and makes reading a number too large for its kind an error on
-every compiler.
+every compiler. Version 2.3.2 fixes crashes with `flang` on a lot of text.
 
 ## Citing
 
