@@ -54,6 +54,11 @@ code, so they can affect programs that use it:
   as an internal file, such as `write(text, "(*(es27.16e3))") x`, can
   corrupt memory and crash the program when a later write is shorter than
   an earlier one. Write to a substring, `text(:)`, instead.
+* `flang` 23: joining text into a `character(len=:), allocatable` variable,
+  such as `text = a//b`, in a loop that also has a branch (`if`,
+  `select case` or `cycle`) uses stack memory that isn't freed until the
+  procedure returns, so a long loop can end with a segmentation fault. Do
+  the assignment in a procedure of its own instead.
 * `gfortran` on Windows (MinGW with the Universal C Runtime, any version):
   formatted I/O reads freed memory, so a program that does a lot of it,
   such as one that converts many numbers with `str`, `String` or `cast`,

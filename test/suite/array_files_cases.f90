@@ -55,6 +55,7 @@ contains
     call suite%add("column_names_integer", column_names_integer)
     call suite%add("column_names_complex", column_names_complex)
     call suite%add("column_names_tsv", column_names_tsv)
+    call suite%add("to_file_many_long_headers", to_file_many_long_headers)
     call suite%add("column_names_header_true", column_names_header_true)
     call suite%add("column_names_header_false_stat", column_names_header_false_stat)
     call suite%add("column_names_npy_stat", column_names_npy_stat)
@@ -419,6 +420,32 @@ contains
     call from_file(file//".csv", into=mz, stat=st, errmsg=msg)
     call check(st /= 0, "A bad ordered pair should be reported through stat.")
   end subroutine from_file_pairs_not_closed
+
+  subroutine to_file_many_long_headers()
+    !! 24 MB of numbered column names, more than the stack holds, so to_file must not keep stack memory for each one, as
+    !! it did for logical and character arrays with flang (#113).
+    integer, parameter :: columns = 12000, width = 2000
+
+    character(len=:), allocatable :: file
+    character(len=width)          :: header(1)
+    logical, allocatable          :: x(:,:), y(:,:)
+    type(String), allocatable     :: names(:)
+    integer                       :: j, wrong
+
+    file   = scratch()//".csv"
+    header = repeat("h", width)
+    allocate( x(1,columns), source=.true. )
+
+    call to_file(x, file=file, header=header)
+    call from_file(file, into=y, column_names=names)
+    call check(all(shape(y) == [1,columns]), "Every column should be read back.")
+
+    wrong = 0
+    do j = 1, columns
+      if ( (names(j)%len() /= width+len(str(j))) .or. (.not. names(j)%ends_with("h"//str(j))) ) wrong = wrong + 1
+    end do
+    call expect_equal(wrong, 0, "Every column should have its number after its name.")
+  end subroutine to_file_many_long_headers
 
   subroutine from_file_pairs_header_quoted()
     character(len=:), allocatable :: file

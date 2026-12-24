@@ -19,6 +19,7 @@ contains
     call suite%add("aprint_to_unit", aprint_to_unit)
     call suite%add("aprint_complex_keeps_unit", aprint_complex_keeps_unit)
     call suite%add("aprint_empty", aprint_empty)
+    call suite%add("aprint_many_long_rows", aprint_many_long_rows)
   end subroutine register_aprint
 
   subroutine aprint_to_unit()
@@ -65,4 +66,34 @@ contains
     allocate( v32(0) )
     call aprint(v32)
   end subroutine aprint_empty
+
+  subroutine aprint_many_long_rows()
+    !! 24 MB of rows, more than the stack holds, so aprint must not keep stack memory for each row, as it did with
+    !! flang (#113). Each row is four spaces and the text, with a blank line before the first and after the last.
+    integer, parameter :: rows = 12000, width = 2000
+
+    character(len=:), allocatable     :: file
+    character(len=width), allocatable :: x(:)
+    character(len=width/2), allocatable :: y(:,:)
+    type(String)                      :: s
+    integer                           :: i
+
+    file = scratch()
+    allocate( x(rows), y(rows,2) )
+    x = repeat("x", width); y = repeat("y", width/2)
+
+    open(newunit=i, file=file//"_1.log", status="replace", action="write")
+    call aprint(x, unit=i)
+    close(i)
+    call s%read_file(file//"_1.log")
+    call expect_equal(s%count("    x"), rows, "Every row of the one-dimensional array should be in the file.")
+    call expect_equal(s%count("x"), rows*width, "And hold all of its text.")
+
+    open(newunit=i, file=file//"_2.log", status="replace", action="write")
+    call aprint(y, unit=i)
+    close(i)
+    call s%read_file(file//"_2.log")
+    call expect_equal(s%count("    y"), rows, "Every row of the two-dimensional array should be in the file.")
+    call expect_equal(s%count("y"), rows*width, "And hold all of its text.")
+  end subroutine aprint_many_long_rows
 end module aprint_cases

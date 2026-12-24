@@ -50,6 +50,7 @@ contains
     call suite%add("csv_quoted_crlf_round_trip", csv_quoted_crlf_round_trip)
     call suite%add("tsv_large_round_trip", tsv_large_round_trip)
     call suite%add("read_many_rows_mixed_cells", read_many_rows_mixed_cells)
+    call suite%add("read_long_quoted_cells", read_long_quoted_cells)
     call suite%add("read_tab_in_quotes", read_tab_in_quotes)
     call suite%add("write_file_quotes_text_pairs", write_file_quotes_text_pairs)
     call suite%add("read_file_tsv_default", read_file_tsv_default)
@@ -556,6 +557,37 @@ contains
       call check(ok, "Every cell should hold its text, wherever it is in the file.")
     end do
   end subroutine read_many_rows_mixed_cells
+
+  subroutine read_long_quoted_cells()
+    !! 32 MB of quoted cells, half of them with escaped quotes: more than the stack holds, so read_file must not keep
+    !! stack memory for each cell, as it did with flang (#113). The file is written in pieces for the same reason.
+    integer, parameter :: rows = 16000, width = 2000
+
+    character(len=:), allocatable :: file, word
+    type(String)                  :: s
+    type(String), allocatable     :: cells(:,:)
+    integer                       :: i, u, wrong
+
+    file = scratch()//".csv"
+    word = repeat("w", width)
+
+    open(newunit=u, file=file, access="stream", form="unformatted", status="replace")
+    do i = 1, rows/2
+      write(u) '"', word, ',",1', IOFL_LF
+      write(u) '"', word, '""",2', IOFL_LF
+    end do
+    close(u)
+
+    call s%read_file(file, cell_array=cells)
+    call check(all(shape(cells) == [rows,2]), "Every row should be read, two cells wide.")
+
+    wrong = 0
+    do i = 1, rows, 2
+      if ( (cells(i,1)%len() /= width+1) .or. (.not. cells(i,1)%ends_with("w,")) ) wrong = wrong + 1
+      if ( (cells(i+1,1)%len() /= width+1) .or. (.not. cells(i+1,1)%ends_with('w"')) ) wrong = wrong + 1
+    end do
+    call expect_equal(wrong, 0, "Every quoted cell should hold its text.")
+  end subroutine read_long_quoted_cells
 
   function chromosome(n) result(name)
     !! Returns a chromosome name, chr1 to chr22, chrX or chrY, chosen by `n`.

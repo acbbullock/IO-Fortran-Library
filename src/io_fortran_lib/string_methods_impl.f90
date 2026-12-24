@@ -409,10 +409,10 @@ submodule (io_fortran_lib) io_string_methods
                              cell, stat_)
 
               if ( cell%escaped ) then
-                cell_array(row,col)%buf = without_escapes(self%buf(cell%l:cell%r))// &
-                                          self%buf(cell%tail_l:cell%tail_r)
+                call set_text(cell_array(row,col), without_escapes(self%buf(cell%l:cell%r)), &
+                              self%buf(cell%tail_l:cell%tail_r))
               else
-                cell_array(row,col)%buf = self%buf(cell%l:cell%r)//self%buf(cell%tail_l:cell%tail_r)
+                call set_text(cell_array(row,col), self%buf(cell%l:cell%r), self%buf(cell%tail_l:cell%tail_r))
               end if
             end if
 
@@ -598,6 +598,21 @@ submodule (io_fortran_lib) io_string_methods
 
     close(unit=unit, iostat=ignored)
   end procedure close_quietly
+
+  module procedure set_text
+    integer(i64) :: l1, l2, l3
+
+    l1 = len(first, kind=i64); l2 = len(second, kind=i64); l3 = 0_i64
+    if ( present(third) ) l3 = len(third, kind=i64)
+
+    if ( allocated(cell%buf) ) deallocate(cell%buf)
+    allocate( character(len=l1+l2+l3) :: cell%buf )
+
+    cell%n = l1 + l2 + l3
+    cell%buf(:l1) = first
+    cell%buf(l1+1_i64:l1+l2) = second
+    if ( present(third) ) cell%buf(l1+l2+1_i64:) = third
+  end procedure set_text
 
   module procedure write_file
     call write_cells(self, .false., cell_array, file, row_separator, column_separator, append, stat, errmsg, format)
