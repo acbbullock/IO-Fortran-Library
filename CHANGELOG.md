@@ -7,6 +7,12 @@ breaking changes first. The
 [releases page](https://github.com/acbbullock/IO-Fortran-Library/releases)
 has the same notes, along with the pre-releases.
 
+## Unreleased
+
+Work toward 2.3.2, a patch release.
+
+### Fixed
+
 ## [2.3.1](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.1) - 2026-12-21
 
 A patch release. It fixes a crash with ifx 2026.3 when writing real or complex numbers to a text file, so anyone using
