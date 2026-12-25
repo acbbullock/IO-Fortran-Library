@@ -589,6 +589,30 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine open_file
 
+    module subroutine flush_written(unit, stat, errmsg)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Sends what was written to the system, unless `stat` already says that writing it failed. flang 23 only reports
+      !! a full disk here, and another `write` would end the program, so this has to follow every `write` to a file.
+      !-----------------------------------------------------------------------------------------------------------------
+      integer,          intent(in)    :: unit
+      integer,          intent(inout) :: stat
+      character(len=*), intent(inout) :: errmsg
+    end subroutine flush_written
+
+    module subroutine close_written(unit, stat, errmsg, file, start)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Closes a file after the last `write` to it, whose status is `stat`, and checks that everything arrived. The
+      !! file must end where the last `write` did. If anything failed, `stat` becomes `WRITE_ERR` and `errmsg` has the
+      !! message of the first error. After an append, `file` is the name of the file and `start` the position where
+      !! writing started.
+      !-----------------------------------------------------------------------------------------------------------------
+      integer,          intent(in)           :: unit
+      integer,          intent(inout)        :: stat
+      character(len=*), intent(inout)        :: errmsg
+      character(len=*), intent(in), optional :: file
+      integer(i64),     intent(in), optional :: start
+    end subroutine close_written
+
     module subroutine close_quietly(unit)
       !-----------------------------------------------------------------------------------------------------------------
       !! Closes a file while handling another error, which is the one to report.
@@ -2722,12 +2746,14 @@ module io_fortran_lib
 
   interface                                                                                        ! Submodule io_binary
 #ifdef IOFL_HAS_R128
-    module subroutine write_flat_c128(unit, x, n, stat, errmsg)
+    module subroutine write_flat_c128(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       complex(r128), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2746,12 +2772,14 @@ module io_fortran_lib
     end subroutine read_flat_c128
 #endif
 
-    module subroutine write_flat_c64(unit, x, n, stat, errmsg)
+    module subroutine write_flat_c64(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       complex(r64), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2769,12 +2797,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_c64
 
-    module subroutine write_flat_c32(unit, x, n, stat, errmsg)
+    module subroutine write_flat_c32(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       complex(r32), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2793,12 +2823,14 @@ module io_fortran_lib
     end subroutine read_flat_c32
 
 #ifdef IOFL_HAS_R128
-    module subroutine write_flat_r128(unit, x, n, stat, errmsg)
+    module subroutine write_flat_r128(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       real(r128), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2817,12 +2849,14 @@ module io_fortran_lib
     end subroutine read_flat_r128
 #endif
 
-    module subroutine write_flat_r64(unit, x, n, stat, errmsg)
+    module subroutine write_flat_r64(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       real(r64), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2840,12 +2874,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_r64
 
-    module subroutine write_flat_r32(unit, x, n, stat, errmsg)
+    module subroutine write_flat_r32(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       real(r32), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2863,12 +2899,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_r32
 
-    module subroutine write_flat_i64(unit, x, n, stat, errmsg)
+    module subroutine write_flat_i64(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       integer(i64), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2886,12 +2924,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_i64
 
-    module subroutine write_flat_i32(unit, x, n, stat, errmsg)
+    module subroutine write_flat_i32(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       integer(i32), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2909,12 +2949,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_i32
 
-    module subroutine write_flat_i16(unit, x, n, stat, errmsg)
+    module subroutine write_flat_i16(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       integer(i16), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2932,12 +2974,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_i16
 
-    module subroutine write_flat_i8(unit, x, n, stat, errmsg)
+    module subroutine write_flat_i8(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       integer(i8), intent(in)    :: x(n)
       integer,          intent(out)   :: stat

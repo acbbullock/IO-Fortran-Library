@@ -22,6 +22,7 @@ submodule (io_fortran_lib) io_text
     character(len=1024), target :: dummy_msg
     integer,             target :: dummy_stat
     integer                     :: file_unit
+    integer(i64)                :: start
 
     if ( .not. present(stat) ) then
       stat_ => dummy_stat
@@ -48,21 +49,15 @@ submodule (io_fortran_lib) io_text
     call open_file(file, merge("append ", "replace", optval(append, APPEND_TO_FILE)), file_unit, stat_, errmsg_)
 
     if ( stat_ == 0 ) then
+      inquire(unit=file_unit, pos=start)
+
       if ( present(terminator) ) then
         write(unit=file_unit, iostat=stat_, iomsg=errmsg_) substring, terminator
       else
         write(unit=file_unit, iostat=stat_, iomsg=errmsg_) substring, LINE_FEED
       end if
 
-      if ( stat_ == 0 ) flush(unit=file_unit, iostat=stat_, iomsg=errmsg_)     ! Otherwise flang misses a full disk
-
-      if ( stat_ /= 0 ) then
-        call close_quietly(file_unit)
-      else
-        close(unit=file_unit, iostat=stat_, iomsg=errmsg_)
-      end if
-
-      if ( stat_ /= 0 ) stat_ = WRITE_ERR
+      call close_written(file_unit, stat_, errmsg_, file, start)
     end if
 
     call stop_if_unhandled(stat_, errmsg_, present(stat))

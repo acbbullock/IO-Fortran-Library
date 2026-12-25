@@ -431,6 +431,61 @@ submodule (io_fortran_lib) io_string_methods
     if ( .not. exists ) errmsg = 'Error reading file "'//file//'". No such file exists.'
   end procedure open_file
 
+  module procedure flush_written
+    if ( stat == 0 ) flush(unit=unit, iostat=stat, iomsg=errmsg)
+  end procedure flush_written
+
+  module procedure close_written
+#ifdef __GFORTRAN__
+    integer, parameter :: EBADF = 9, EINVAL = 22
+
+    integer(i64) :: next, length
+    logical      :: appended
+#endif
+
+    call flush_written(unit, stat, errmsg)
+
+#ifdef __GFORTRAN__
+    ! gfortran doesn't report that a flush or a close failed. An endfile does, but it cuts the file, which could lose
+    ! what another process has appended to it. After an append, the size of the closed file is checked instead. An
+    ! endfile fails for a device or a pipe with EINVAL or EBADF, which is no error.
+    appended = .false.
+    if ( present(start) ) appended = (start > 1_i64)
+
+    if ( stat == 0 ) then
+      if ( appended ) then
+        inquire(unit=unit, pos=next)
+      else
+        endfile(unit=unit, iostat=stat, iomsg=errmsg)
+        if ( (stat == EBADF) .or. (stat == EINVAL) ) stat = 0
+      end if
+    end if
+#endif
+
+    if ( stat /= 0 ) then
+      call close_quietly(unit)
+    else
+      close(unit=unit, iostat=stat, iomsg=errmsg)
+    end if
+
+#ifdef __GFORTRAN__
+    if ( appended .and. (stat == 0) ) then
+      inquire(file=file, size=length)                                   ! -1 if the file is gone
+
+      if ( (length >= 0_i64) .and. (length < next - 1_i64) ) then
+        stat   = WRITE_ERR
+        errmsg = 'Error writing file "'//file//'": it is shorter than what was written to it. The disk may be full.'
+      end if
+    end if
+#endif
+
+    if ( stat /= 0 ) then
+      stat = WRITE_ERR
+    else
+      errmsg = EMPTY_STR
+    end if
+  end procedure close_written
+
   module procedure close_quietly
     integer :: ignored
 
@@ -526,10 +581,7 @@ submodule (io_fortran_lib) io_string_methods
   module procedure close_writer
     call write_block(writer)
 
-    if ( writer%stat == 0 ) then
-      close(unit=writer%unit, iostat=writer%stat, iomsg=writer%errmsg)
-      if ( writer%stat /= 0 ) writer%stat = WRITE_ERR
-    end if
+    if ( writer%stat == 0 ) call close_written(writer%unit, writer%stat, writer%errmsg)
 
     stat = writer%stat
     if ( stat /= 0 ) errmsg = writer%errmsg
@@ -551,7 +603,7 @@ submodule (io_fortran_lib) io_string_methods
 
     logical :: special(0:255)
 
-    integer(i64) :: total_len, pos
+    integer(i64) :: total_len, pos, start
     integer      :: file_unit, nrows, ncols, row_sep_len, col_sep_len, row, col
 
     dummy_msg=EMPTY_STR; dummy_stat=0
@@ -680,22 +732,9 @@ submodule (io_fortran_lib) io_string_methods
       return
     end if
 
-    call write_text(file_unit, self%buf(:self%n), stat_, errmsg_)
-
-    if ( stat_ /= 0 ) then
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    close(unit=file_unit, iostat=stat_, iomsg=errmsg_)
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
+    inquire(unit=file_unit, pos=start)
+    write(unit=file_unit, iostat=stat_, iomsg=errmsg_) self%buf(:self%n)
+    call close_written(file_unit, stat_, errmsg_, file, start)
     call stop_if_unhandled(stat_, errmsg_, present(stat))
   end procedure write_cells
 
@@ -1126,26 +1165,15 @@ submodule (io_fortran_lib) io_string_methods
 
     if ( (writer%stat /= 0) .or. (writer%n == 0_i64) ) return
 
-    call write_text(writer%unit, writer%block(:writer%n), writer%stat, writer%errmsg)
+    write(unit=writer%unit, iostat=writer%stat, iomsg=writer%errmsg) writer%block(:writer%n)
+    call flush_written(writer%unit, writer%stat, writer%errmsg)
     writer%n = 0_i64
 
-    if ( writer%stat /= 0 ) call close_quietly(writer%unit)
+    if ( writer%stat /= 0 ) then
+      writer%stat = WRITE_ERR
+      call close_quietly(writer%unit)
+    end if
   end subroutine write_block
-
-  subroutine write_text(unit, text, status, message)
-    !-------------------------------------------------------------------------------------------------------------------
-    !! Writes `text` and flushes it. Without the `flush`, flang 23 doesn't report that a disk is full, and the next
-    !! `write` ends the program.
-    !-------------------------------------------------------------------------------------------------------------------
-    integer,          intent(in)    :: unit
-    character(len=*), intent(in)    :: text
-    integer,          intent(out)   :: status
-    character(len=*), intent(inout) :: message
-
-    write(unit=unit, iostat=status, iomsg=message) text
-    if ( status == 0 ) flush(unit=unit, iostat=status, iomsg=message)
-    if ( status /= 0 ) status = WRITE_ERR
-  end subroutine write_text
 
   pure function special_characters(separators) result(special)
     !-------------------------------------------------------------------------------------------------------------------
