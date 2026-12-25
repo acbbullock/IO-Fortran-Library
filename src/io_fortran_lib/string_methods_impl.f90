@@ -1,3 +1,4 @@
+#include "iofl_config.inc"
 submodule (io_fortran_lib) io_string_methods
   !---------------------------------------------------------------------------------------------------------------------
   !! This submodule provides module procedure implementations for the **type-bound procedures** of type `String`.
@@ -380,6 +381,56 @@ submodule (io_fortran_lib) io_string_methods
     if ( (stat /= 0) .and. (.not. handled) ) error stop errmsg(:len_trim(errmsg))
   end procedure stop_if_unhandled
 
+  module procedure open_file
+    character(len=9) :: action
+    character(len=7) :: status
+    character(len=6) :: position
+    integer          :: ignored
+    logical          :: exists
+#ifdef IOFL_ASK_BEFORE_OPEN
+    character(len=7) :: allowed
+#endif
+
+    action = "write"; status = "replace"; position = "asis"; unit = output_unit
+
+    select case (purpose)
+      case ("read");   action = "read";      status = "old";     position = "rewind"; unit = input_unit
+      case ("append"); action = "write";     status = "unknown"; position = "append"
+      case ("update"); action = "readwrite"; status = "old"
+      case ("create"); action = "readwrite"; status = "new"
+    end select
+
+#ifdef IOFL_ASK_BEFORE_OPEN
+    ! flang 23 deletes a file that it fails to open, so stop here if the file exists and permission is missing
+    allowed = "UNKNOWN"
+
+    select case (action)
+      case ("read");  inquire(file=file, read=allowed, iostat=ignored)
+      case ("write"); inquire(file=file, write=allowed, iostat=ignored)
+      case default;   inquire(file=file, readwrite=allowed, iostat=ignored)
+    end select
+
+    if ( allowed == "NO" ) then
+      stat   = merge(READ_ERR, WRITE_ERR, purpose == "read")
+      errmsg = 'Error opening file "'//file//'". Permission denied.'
+      return
+    end if
+#endif
+
+    open( newunit=unit, file=file, status=status, form="unformatted", action=action, access="stream", &
+          position=position, iostat=stat, iomsg=errmsg )
+
+    if ( stat == 0 ) return
+
+    if ( purpose /= "read" ) then
+      stat = WRITE_ERR; return
+    end if
+
+    stat = READ_ERR; exists = .true.
+    inquire(file=file, exist=exists, iostat=ignored)          ! Only now, as this can take longer than opening the file
+    if ( .not. exists ) errmsg = 'Error reading file "'//file//'". No such file exists.'
+  end procedure open_file
+
   module procedure close_quietly
     integer :: ignored
 
@@ -419,7 +470,7 @@ submodule (io_fortran_lib) io_string_methods
       writer%stat = ALLOC_ERR; return
     end if
 
-    call open_to_write(file, .false., writer%unit, writer%stat, writer%errmsg)
+    call open_file(file, "replace", writer%unit, writer%stat, writer%errmsg)
   end procedure open_writer
 
   module procedure write_cell
@@ -622,7 +673,7 @@ submodule (io_fortran_lib) io_string_methods
       end if
     end do positional_transfers
 
-    call open_to_write(file, append_, file_unit, stat_, errmsg_)
+    call open_file(file, merge("append ", "replace", append_), file_unit, stat_, errmsg_)
 
     if ( stat_ /= 0 ) then
       call stop_if_unhandled(stat_, errmsg_, present(stat))
@@ -697,7 +748,6 @@ submodule (io_fortran_lib) io_string_methods
 
     integer(i64) :: file_length
     integer      :: file_unit
-    logical      :: exists
 
     if ( format /= "text" ) then
       status  = ARG_ERR
@@ -707,26 +757,10 @@ submodule (io_fortran_lib) io_string_methods
       return
     end if
 
-    inquire(file=file, exist=exists, iostat=status, iomsg=message)
+    call open_file(file, "read", file_unit, status, message)
+    if ( status /= 0 ) return
 
-    if ( status /= 0 ) then
-      status = READ_ERR; return
-    end if
-
-    if ( .not. exists ) then
-      status  = READ_ERR
-      message = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
-
-    open( newunit=file_unit, file=file, status="old", form="unformatted", &
-          action="read", access="stream", position="rewind", iostat=status, iomsg=message )
-
-    if ( status /= 0 ) then
-      status = READ_ERR; return
-    end if
-
-    inquire(file=file, size=file_length, iostat=status, iomsg=message)
+    inquire(unit=file_unit, size=file_length, iostat=status, iomsg=message)
 
     if ( status /= 0 ) then
       status = READ_ERR
@@ -1021,35 +1055,6 @@ submodule (io_fortran_lib) io_string_methods
 
     cell%n = length
   end subroutine unquote
-
-  subroutine open_to_write(file, append, unit, status, message)
-    character(len=*), intent(in)    :: file
-    logical,          intent(in)    :: append
-    integer,          intent(out)   :: unit, status
-    character(len=*), intent(inout) :: message
-
-    logical :: exists
-
-    unit = output_unit
-    inquire(file=file, exist=exists, iostat=status, iomsg=message)
-
-    if ( status /= 0 ) then
-      status = WRITE_ERR; return
-    end if
-
-    if ( .not. exists ) then
-      open( newunit=unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=status, iomsg=message )
-    else if ( .not. append ) then
-      open( newunit=unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=status, iomsg=message )
-    else
-      open( newunit=unit, file=file, status="old", form="unformatted", &
-            action="write", access="stream", position="append", iostat=status, iomsg=message )
-    end if
-
-    if ( status /= 0 ) status = WRITE_ERR
-  end subroutine open_to_write
 
   subroutine write_block(writer)
     type(cell_writer), intent(inout) :: writer

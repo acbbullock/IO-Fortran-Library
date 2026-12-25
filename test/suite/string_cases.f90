@@ -3,9 +3,9 @@ module string_cases
   !! The `String` type: comparison, counting, `join`, `trim`, `echo`, repetition, and `push`.
   !---------------------------------------------------------------------------------------------------------------------
   use, intrinsic :: iso_fortran_env, only: int64
-  use io_fortran_lib, only: String, str, join, split, echo, IOFL_LF, IOFL_CR, IOFL_TAB, operator(==), operator(/=), &
-                            operator(**), operator(+)
-  use test_support, only: test_suite, check, expect_equal, scratch, write_raw
+  use io_fortran_lib, only: String, str, join, split, echo, IOFL_LF, IOFL_CR, IOFL_TAB, IOFL_WRITE_ERR, &
+                            operator(==), operator(/=), operator(**), operator(+)
+  use test_support, only: test_suite, check, expect_equal, scratch, write_raw, read_raw
   implicit none (type, external)
   private
 
@@ -31,6 +31,8 @@ contains
     call suite%add("methods_on_long_text", methods_on_long_text)
     call suite%add("echo_blank_line", echo_blank_line)
     call suite%add("echo_unallocated", echo_unallocated)
+    call suite%add("echo_append", echo_append)
+    call suite%add("echo_full_disk", echo_full_disk)
     call suite%add("repeat_negative", repeat_negative)
     call suite%add("push_then_everything", push_then_everything)
     call suite%add("push_cast_number", push_cast_number)
@@ -238,6 +240,36 @@ contains
     call s%read_file(file//"_out.log")
     call check(s%as_str() == "a"//IOFL_LF//IOFL_LF//"b"//IOFL_LF, "The blank line should be in the file.")
   end subroutine echo_blank_line
+
+  subroutine echo_append()
+    !! With and without `append`, for a new file and one that exists.
+    character(len=:), allocatable :: file
+
+    file = scratch()//"_out.log"
+    call echo("first", file, append=.false.)
+    call check(read_raw(file) == "first"//IOFL_LF, "append=.false. should make a new file.")
+    call echo("a", file, append=.false.)
+    call check(read_raw(file) == "a"//IOFL_LF, "append=.false. should replace the file.")
+    call echo(String("b"), file, terminator=";")
+    call echo("c", file, append=.true., terminator="")
+    call check(read_raw(file) == "a"//IOFL_LF//"b;c", "Text should be added at the end.")
+
+    file = scratch()//"_new.log"
+    call echo("d", file, append=.true.)
+    call check(read_raw(file) == "d"//IOFL_LF, "append=.true. should make a new file.")
+  end subroutine echo_append
+
+  subroutine echo_full_disk()
+    !! Linux has a device that is always full. gfortran misses the error for text that fits in its buffer.
+    integer :: st
+    logical :: exists
+
+    inquire(file="/dev/full", exist=exists)
+    if ( .not. exists ) return
+
+    call echo(repeat("x", 100000), "/dev/full", format="text", stat=st)
+    call expect_equal(st, IOFL_WRITE_ERR, "A full disk.")
+  end subroutine echo_full_disk
 
   subroutine echo_unallocated()
     character(len=:), allocatable :: file

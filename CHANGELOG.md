@@ -28,9 +28,18 @@ Work toward 2.4.
   the digits itself, with integer arithmetic. The text is the same as before (#116).
 * The `String` methods `replace`, `trim` and `to_upper` are faster: 1.4 to 4 times, 1.8 to 3.6 times and 1.3 to 12 times
   as fast, depending on the compiler. `to_lower` and `replace_inplace` gain in the same way (#117).
+* Small files take less time with gfortran and ifx, and so does `echo`: about 1.5 times as fast for a line of text. The
+  library opens a file without asking first whether it exists. With flang it asks first whether it may open the file,
+  which takes about as long as before, and 2 microseconds longer for writing a `.npy` file (#118).
 
 ### Fixed
 
+* With flang, `to_file`, `from_file`, `echo` and the other procedures that open a file deleted it if they weren't
+  allowed to read or write it, as flang does this whenever `open` fails. The library now checks the permissions first.
+  The file is still lost if `open` fails because the program has too many files open (#127).
+* `from_file` gave a misleading message for a raw binary file that exists but can't be opened, since it went on to read
+  from standard input (#118).
+* With flang, `echo` to a full disk returned `stat=0` or ended the program (#128).
 * `write_file` wrote stray bytes, or failed with a false memory error, for an array without columns when the separators
   had different lengths. `to_file` failed in the same way. Both now write an empty file (#115).
 * With ifx and optimization, `str`, `cast` and `to_file` wrote subnormal numbers as `0x0` with `fmt="z"`. They now write

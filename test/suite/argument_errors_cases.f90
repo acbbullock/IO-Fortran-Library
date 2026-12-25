@@ -4,8 +4,8 @@ module argument_errors_cases
   !! opened. Each check is written once in a template and repeated for every kind, so one kind per check is enough.
   !---------------------------------------------------------------------------------------------------------------------
   use, intrinsic :: iso_fortran_env, only: real64, int32
-  use io_fortran_lib, only: String, to_file, from_file, echo, IOFL_ARG_ERR, IOFL_READ_ERR, IOFL_WRITE_ERR
-  use test_support, only: test_suite, check, expect_equal, scratch, write_raw
+  use io_fortran_lib, only: String, to_file, from_file, npz_names, echo, IOFL_ARG_ERR, IOFL_READ_ERR, IOFL_WRITE_ERR
+  use test_support, only: test_suite, check, expect_equal, scratch, write_raw, read_raw
   implicit none (type, external)
   private
 
@@ -27,6 +27,9 @@ contains
     call suite%add("header_only_line_stat", header_only_line_stat)
     call suite%add("binary_missing_stat", binary_missing_stat)
     call suite%add("missing_directory_stat", missing_directory_stat)
+    call suite%add("missing_file_messages", missing_file_messages)
+    call suite%add("failed_read_keeps_file", failed_read_keeps_file)
+    call suite%add("failed_write_keeps_file", failed_write_keeps_file)
   end subroutine register_argument_errors
 
   subroutine text_rank_stat()
@@ -157,4 +160,94 @@ contains
     call echo("a", file=NO_DIR//"x.txt", stat=st)
     call expect_equal(st, IOFL_WRITE_ERR, "echo.")
   end subroutine missing_directory_stat
+
+  subroutine missing_file_messages()
+    !! Every procedure that reads says that a file doesn't exist in the same way.
+    real(real64), allocatable :: x(:)
+    type(String), allocatable :: names(:)
+    type(String)              :: s
+    character(len=512)        :: msg
+    integer                   :: st
+
+    call from_file(scratch()//".csv", into=x, stat=st, errmsg=msg);              call expect_missing("A text file.")
+    call from_file(scratch()//".npy", into=x, stat=st, errmsg=msg);              call expect_missing("A .npy file.")
+    call from_file(scratch()//".npz", into=x, name="x", stat=st, errmsg=msg);    call expect_missing("A .npz archive.")
+    call npz_names(scratch()//".npz", names, stat=st, errmsg=msg);               call expect_missing("npz_names.")
+    call s%read_file(scratch()//".txt", stat=st, errmsg=msg);                    call expect_missing("read_file.")
+
+  contains
+
+    subroutine expect_missing(what)
+      character(len=*), intent(in) :: what
+
+      call expect_equal(st, IOFL_READ_ERR, what)
+      call check(index(msg, 'Error reading file "'//scratch()) == 1, what//" The message names it: "//trim(msg))
+      call check(index(msg, "No such file exists.") > 0, what//" The message says why: "//trim(msg))
+      msg = ""
+    end subroutine expect_missing
+  end subroutine missing_file_messages
+
+  subroutine failed_read_keeps_file()
+    !! flang deletes a file that it fails to open, so the library must not let it try. Where permissions don't stop the
+    !! read, as for root or on Windows, it succeeds or fails for another reason, and the file must still be there.
+    character(len=4), parameter :: EXTENSIONS(5) = [".dat", ".csv", ".npy", ".npz", ".txt"]
+
+    character(len=:), allocatable :: file
+    real(real64),     allocatable :: x(:)
+    type(String)                  :: s
+    character(len=512)            :: msg
+    integer                       :: i, st
+
+    do i = 1, size(EXTENSIONS)
+      file = scratch()//EXTENSIONS(i); msg = ""
+      call write_raw(file, "12345678")
+      call chmod(file, "000")
+
+      select case (EXTENSIONS(i))
+        case (".dat"); call from_file(file, into=x, data_shape=[1], stat=st, errmsg=msg)
+        case (".txt"); call s%read_file(file, stat=st, errmsg=msg)
+        case default;  call from_file(file, into=x, stat=st, errmsg=msg)
+      end select
+
+      call chmod(file, "644")
+      call check(read_raw(file) == "12345678", "The file should be unchanged: "//file)
+
+      if ( (EXTENSIONS(i) == ".dat") .and. (st /= 0) ) then
+        call check(index(msg, "ermission") > 0, "The message should say why the file can't be read: "//trim(msg))
+      end if
+    end do
+  end subroutine failed_read_keeps_file
+
+  subroutine failed_write_keeps_file()
+    !! As `failed_read_keeps_file`, for files that may not be written.
+    character(len=4), parameter :: EXTENSIONS(5) = [".dat", ".csv", ".npy", ".npz", ".txt"]
+
+    character(len=:), allocatable :: file
+    integer                       :: i, st
+
+    do i = 1, size(EXTENSIONS)
+      file = scratch()//EXTENSIONS(i)
+      call write_raw(file, "old")
+      call chmod(file, "444")
+
+      select case (EXTENSIONS(i))
+        case (".npz"); call to_file([1.0_real64], file, name="x", stat=st)
+        case (".txt"); call echo("new", file, stat=st)
+        case default;  call to_file([1.0_real64], file, stat=st)
+      end select
+
+      call chmod(file, "644")
+      if ( st /= 0 ) call check(read_raw(file) == "old", "The file should be unchanged: "//file)
+      if ( st == 0 ) call check(len(read_raw(file)) > 3, "The file should be written: "//file)
+    end do
+  end subroutine failed_write_keeps_file
+
+  subroutine chmod(file, mode)
+    !! Sets the permissions of a file, where the system can.
+    character(len=*), intent(in) :: file, mode
+
+    integer :: status, cmdstat
+
+    call execute_command_line("chmod "//mode//" "//file, wait=.true., exitstat=status, cmdstat=cmdstat)
+  end subroutine chmod
 end module argument_errors_cases
