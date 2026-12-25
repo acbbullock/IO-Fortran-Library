@@ -34,9 +34,6 @@ Work toward 2.4.
 
 ### Fixed
 
-* With flang, `to_file`, `from_file`, `echo` and the other procedures that open a file deleted it if they weren't
-  allowed to read or write it, as flang does this whenever `open` fails. The library now checks the permissions first.
-  The file is still lost if `open` fails because the program has too many files open (#127).
 * `from_file` gave a misleading message for a raw binary file that exists but can't be opened, since it went on to read
   from standard input (#118).
 * With flang, `echo` to a full disk returned `stat=0` or ended the program (#128).
@@ -49,6 +46,18 @@ Work toward 2.4.
   (#117).
 * With flang, `to_file` and `write_file` returned `stat=0` when the disk was full. They now report the error for text
   files (#115).
+
+## [2.3.3](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.3) - 2026-12-24
+
+A patch release. It stops files from being deleted with flang when they can't be opened, so anyone using that compiler
+should upgrade. Nothing changes with other compilers, and code written for 2.0 to 2.3 works as before.
+
+### Fixed
+
+* With flang, `to_file`, `from_file`, `echo` and the other procedures that open a file deleted it if they weren't
+  allowed to read or write it, as flang 23 does this whenever `open` fails. The library now checks the permissions
+  first, and returns the error without trying. The file is still lost if `open` fails because the program has too many
+  files open (#127).
 
 ## [2.3.2](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.2) - 2026-12-24
 
