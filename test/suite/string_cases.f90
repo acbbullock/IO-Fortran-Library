@@ -2,8 +2,8 @@ module string_cases
   !---------------------------------------------------------------------------------------------------------------------
   !! The `String` type: comparison, counting, `join`, `trim`, `echo`, repetition, and `push`.
   !---------------------------------------------------------------------------------------------------------------------
-  use, intrinsic :: iso_fortran_env, only: int64
-  use io_fortran_lib, only: String, str, join, split, echo, IOFL_LF, IOFL_CR, IOFL_TAB, IOFL_WRITE_ERR, &
+  use, intrinsic :: iso_fortran_env, only: int64, real64
+  use io_fortran_lib, only: String, str, join, split, echo, to_file, IOFL_LF, IOFL_CR, IOFL_TAB, IOFL_WRITE_ERR, &
                             operator(==), operator(/=), operator(**), operator(+)
   use test_support, only: test_suite, check, expect_equal, scratch, write_raw, read_raw
   implicit none (type, external)
@@ -32,7 +32,8 @@ contains
     call suite%add("echo_blank_line", echo_blank_line)
     call suite%add("echo_unallocated", echo_unallocated)
     call suite%add("echo_append", echo_append)
-    call suite%add("echo_full_disk", echo_full_disk)
+    call suite%add("write_full_disk", write_full_disk, runtime_leaks=.true.)
+    call suite%add("write_null_device", write_null_device)
     call suite%add("repeat_negative", repeat_negative)
     call suite%add("push_then_everything", push_then_everything)
     call suite%add("push_cast_number", push_cast_number)
@@ -259,17 +260,71 @@ contains
     call check(read_raw(file) == "d"//IOFL_LF, "append=.true. should make a new file.")
   end subroutine echo_append
 
-  subroutine echo_full_disk()
-    !! Linux has a device that is always full. gfortran misses the error for text that fits in its buffer.
-    integer :: st
+  subroutine write_full_disk()
+    !! Linux has a device that is always full. gfortran and flang only report the error if the library asks for it, and
+    !! for gfortran that depends on whether the data fits in its buffer. If it does, gfortran never frees the buffer or
+    !! closes the file, which the library can't prevent.
+    integer, parameter :: sizes(3) = [1, 700, 40000]
+
+    integer :: i
     logical :: exists
 
     inquire(file="/dev/full", exist=exists)
     if ( .not. exists ) return
 
-    call echo(repeat("x", 100000), "/dev/full", format="text", stat=st)
-    call expect_equal(st, IOFL_WRITE_ERR, "A full disk.")
-  end subroutine echo_full_disk
+    do i = 1, size(sizes)
+      call write_everything("/dev/full", sizes(i), IOFL_WRITE_ERR, "A full disk, with size "//str(sizes(i)))
+    end do
+  end subroutine write_full_disk
+
+  subroutine write_null_device()
+    !! A device has no size, so looking for lost data must not report an error.
+    integer, parameter :: sizes(3) = [1, 700, 40000]
+
+    integer :: i
+    logical :: exists
+
+    inquire(file="/dev/null", exist=exists)
+    if ( .not. exists ) return
+
+    do i = 1, size(sizes)
+      call write_everything("/dev/null", sizes(i), 0, "The null device, with size "//str(sizes(i)))
+    end do
+  end subroutine write_null_device
+
+  subroutine write_everything(file, n, expected, message)
+    !! Writes `n` numbers, or 8 characters for each, in every way that makes a new file or adds to one. Checks `stat`,
+    !! and whether `errmsg` is blank.
+    character(len=*), intent(in) :: file, message
+    integer,          intent(in) :: n, expected
+
+    character(len=512)        :: msg
+    integer                   :: st
+    real(real64), allocatable :: x(:)
+    type(String)              :: s, cells(1,1)
+
+    allocate( x(n), source=1.5_real64 ); cells = String(repeat("abcdefgh", n))
+
+    call to_file(x, file, format="text", stat=st, errmsg=msg); call check_error(": to_file, text")
+    call to_file(x, file, format="binary", stat=st, errmsg=msg); call check_error(": to_file, binary")
+    call to_file(x, file, format="npy", stat=st, errmsg=msg); call check_error(": to_file, npy")
+    call to_file(x > 0.0_real64, file, format="npy", stat=st, errmsg=msg); call check_error(": to_file, npy, logical")
+    call to_file(cells, file, format="text", stat=st, errmsg=msg); call check_error(": to_file, String")
+    call s%write_file(cells, file, format="text", stat=st, errmsg=msg); call check_error(": write_file")
+    call echo(cells(1,1), file, format="text", stat=st, errmsg=msg); call check_error(": echo")
+    call echo(cells(1,1), file, format="text", append=.false., stat=st, errmsg=msg)
+    call check_error(": echo, new file")
+
+  contains
+
+    subroutine check_error(what)
+      character(len=*), intent(in) :: what
+
+      call expect_equal(st, expected, message//what)
+      call check((len_trim(msg) == 0) .eqv. (expected == 0), message//what//": errmsg should say what went wrong.")
+      msg = "not set"
+    end subroutine check_error
+  end subroutine write_everything
 
   subroutine echo_unallocated()
     character(len=:), allocatable :: file

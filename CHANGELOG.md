@@ -41,7 +41,9 @@ Work toward 2.4.
 * With ifx, replacing an array in a `.npz` archive with about 65,000 arrays ended with a segmentation fault (#119).
 * `from_file` gave a misleading message for a raw binary file that exists but can't be opened, since it went on to read
   from standard input (#118).
-* With flang, `echo` to a full disk returned `stat=0` or ended the program (#128).
+* A write to a full disk could return `stat=0` although data was lost, or end the program. With gfortran this happened
+  to anything small enough to fit in its buffer, and with flang to files of any size. `to_file`, `write_file` and `echo`
+  now report the error (#115, #128).
 * `write_file` wrote stray bytes, or failed with a false memory error, for an array without columns when the separators
   had different lengths. `to_file` failed in the same way. Both now write an empty file (#115).
 * With ifx and optimization, `str`, `cast` and `to_file` wrote subnormal numbers as `0x0` with `fmt="z"`. They now write
@@ -49,8 +51,6 @@ Work toward 2.4.
 * With ifx, the `String` methods `replace`, `trim`, `to_upper` and `to_lower` ended with a segmentation fault for text
   larger than the stack, usually 8 MiB, unless compiled with `-heap-arrays`. With flang, `to_upper` and `to_lower` did
   (#117).
-* With flang, `to_file` and `write_file` returned `stat=0` when the disk was full. They now report the error for text
-  files (#115).
 
 ## [2.3.3](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.3) - 2026-12-24
 

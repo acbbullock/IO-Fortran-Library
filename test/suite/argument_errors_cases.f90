@@ -248,6 +248,7 @@ contains
 
     integer :: status, cmdstat
 
+    status = 0                                                              ! gfortran reads it
     call execute_command_line("chmod "//mode//" "//file, wait=.true., exitstat=status, cmdstat=cmdstat)
   end subroutine chmod
 end module argument_errors_cases

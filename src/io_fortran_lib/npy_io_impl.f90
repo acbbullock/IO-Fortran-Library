@@ -66,65 +66,49 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      if ( is_contiguous(x) ) then                 ! One block, as gfortran moves elements one at a time in select rank
-        select rank(x)
-          rank(1); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(2); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(3); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(4); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(5); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(6); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(7); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(8); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(9); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(10); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(11); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(12); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(13); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(14); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(15); call write_flat_c64(file_unit, x, size(x, kind=i64), stat, errmsg)
-        end select
-      else
-        select rank(x)
-          rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-        end select
-      end if
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
+    if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
+      select rank(x)
+        rank(1); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(2); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(3); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(4); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(5); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(6); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(7); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(8); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(9); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(10); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(11); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(12); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(13); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(14); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(15); call write_flat_c64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+      end select
+    else
+      select rank(x)
+        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+      end select
     end if
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_c64
 
   module procedure to_npy_c32
@@ -150,65 +134,49 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      if ( is_contiguous(x) ) then                 ! One block, as gfortran moves elements one at a time in select rank
-        select rank(x)
-          rank(1); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(2); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(3); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(4); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(5); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(6); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(7); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(8); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(9); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(10); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(11); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(12); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(13); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(14); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(15); call write_flat_c32(file_unit, x, size(x, kind=i64), stat, errmsg)
-        end select
-      else
-        select rank(x)
-          rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-        end select
-      end if
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
+    if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
+      select rank(x)
+        rank(1); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(2); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(3); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(4); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(5); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(6); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(7); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(8); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(9); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(10); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(11); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(12); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(13); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(14); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(15); call write_flat_c32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+      end select
+    else
+      select rank(x)
+        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+      end select
     end if
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_c32
 
   module procedure to_npy_r64
@@ -234,65 +202,49 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      if ( is_contiguous(x) ) then                 ! One block, as gfortran moves elements one at a time in select rank
-        select rank(x)
-          rank(1); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(2); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(3); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(4); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(5); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(6); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(7); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(8); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(9); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(10); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(11); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(12); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(13); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(14); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(15); call write_flat_r64(file_unit, x, size(x, kind=i64), stat, errmsg)
-        end select
-      else
-        select rank(x)
-          rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-        end select
-      end if
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
+    if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
+      select rank(x)
+        rank(1); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(2); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(3); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(4); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(5); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(6); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(7); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(8); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(9); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(10); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(11); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(12); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(13); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(14); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(15); call write_flat_r64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+      end select
+    else
+      select rank(x)
+        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+      end select
     end if
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_r64
 
   module procedure to_npy_r32
@@ -318,65 +270,49 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      if ( is_contiguous(x) ) then                 ! One block, as gfortran moves elements one at a time in select rank
-        select rank(x)
-          rank(1); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(2); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(3); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(4); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(5); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(6); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(7); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(8); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(9); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(10); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(11); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(12); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(13); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(14); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(15); call write_flat_r32(file_unit, x, size(x, kind=i64), stat, errmsg)
-        end select
-      else
-        select rank(x)
-          rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-        end select
-      end if
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
+    if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
+      select rank(x)
+        rank(1); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(2); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(3); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(4); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(5); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(6); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(7); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(8); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(9); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(10); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(11); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(12); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(13); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(14); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(15); call write_flat_r32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+      end select
+    else
+      select rank(x)
+        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+      end select
     end if
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_r32
 
   module procedure to_npy_i64
@@ -402,65 +338,49 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      if ( is_contiguous(x) ) then                 ! One block, as gfortran moves elements one at a time in select rank
-        select rank(x)
-          rank(1); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(2); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(3); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(4); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(5); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(6); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(7); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(8); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(9); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(10); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(11); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(12); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(13); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(14); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(15); call write_flat_i64(file_unit, x, size(x, kind=i64), stat, errmsg)
-        end select
-      else
-        select rank(x)
-          rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-        end select
-      end if
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
+    if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
+      select rank(x)
+        rank(1); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(2); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(3); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(4); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(5); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(6); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(7); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(8); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(9); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(10); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(11); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(12); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(13); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(14); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(15); call write_flat_i64(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+      end select
+    else
+      select rank(x)
+        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+      end select
     end if
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_i64
 
   module procedure to_npy_i32
@@ -486,65 +406,49 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      if ( is_contiguous(x) ) then                 ! One block, as gfortran moves elements one at a time in select rank
-        select rank(x)
-          rank(1); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(2); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(3); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(4); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(5); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(6); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(7); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(8); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(9); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(10); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(11); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(12); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(13); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(14); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(15); call write_flat_i32(file_unit, x, size(x, kind=i64), stat, errmsg)
-        end select
-      else
-        select rank(x)
-          rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-        end select
-      end if
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
+    if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
+      select rank(x)
+        rank(1); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(2); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(3); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(4); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(5); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(6); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(7); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(8); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(9); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(10); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(11); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(12); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(13); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(14); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(15); call write_flat_i32(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+      end select
+    else
+      select rank(x)
+        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+      end select
     end if
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_i32
 
   module procedure to_npy_i16
@@ -570,65 +474,49 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      if ( is_contiguous(x) ) then                 ! One block, as gfortran moves elements one at a time in select rank
-        select rank(x)
-          rank(1); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(2); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(3); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(4); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(5); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(6); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(7); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(8); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(9); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(10); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(11); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(12); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(13); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(14); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(15); call write_flat_i16(file_unit, x, size(x, kind=i64), stat, errmsg)
-        end select
-      else
-        select rank(x)
-          rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-        end select
-      end if
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
+    if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
+      select rank(x)
+        rank(1); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(2); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(3); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(4); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(5); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(6); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(7); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(8); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(9); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(10); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(11); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(12); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(13); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(14); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(15); call write_flat_i16(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+      end select
+    else
+      select rank(x)
+        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+      end select
     end if
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_i16
 
   module procedure to_npy_i8
@@ -654,65 +542,49 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      if ( is_contiguous(x) ) then                 ! One block, as gfortran moves elements one at a time in select rank
-        select rank(x)
-          rank(1); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(2); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(3); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(4); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(5); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(6); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(7); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(8); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(9); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(10); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(11); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(12); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(13); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(14); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-          rank(15); call write_flat_i8(file_unit, x, size(x, kind=i64), stat, errmsg)
-        end select
-      else
-        select rank(x)
-          rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-          rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) x
-        end select
-      end if
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
+    if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
+      select rank(x)
+        rank(1); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(2); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(3); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(4); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(5); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(6); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(7); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(8); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(9); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(10); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(11); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(12); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(13); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(14); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+        rank(15); call write_flat_i8(file_unit, header, x, size(x, kind=i64), stat, errmsg)
+      end select
+    else
+      select rank(x)
+        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, x
+      end select
     end if
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_i8
 
   module procedure to_npy_l
@@ -738,45 +610,29 @@ submodule (io_fortran_lib) io_npy
       if ( stat /= 0 ) return
     end if
 
-    write(unit=file_unit, iostat=stat, iomsg=errmsg) header
-
-    if ( stat == 0 ) then
-      select rank(x)
-        rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-        rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) merge(1_i8, 0_i8, x)   ! NumPy bool: one byte
-      end select
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR
-      call close_quietly(file_unit)
-      return
-    end if
+    select rank(x)
+      rank(1); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(2); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(3); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(4); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(5); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(6); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(7); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(8); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(9); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(10); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(11); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(12); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(13); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(14); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+      rank(15); write(unit=file_unit, iostat=stat, iomsg=errmsg) header, merge(1_i8, 0_i8, x)   ! NumPy: one byte
+    end select
 
     if ( npz ) then
-      call npz_end(file, file_unit, entries, member, stat, errmsg); return
+      call npz_end(file, file_unit, entries, member, stat, errmsg)
+    else
+      call close_written(file_unit, stat, errmsg)
     end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
   end procedure to_npy_l
 
   ! Reading Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -5741,6 +5597,7 @@ submodule (io_fortran_lib) io_npy
     member%data_offset = cd_start + len(local, kind=i64)
 
     write(unit=file_unit, pos=cd_start+1_i64, iostat=stat, iomsg=errmsg) local
+    call flush_written(file_unit, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR
@@ -5750,14 +5607,15 @@ submodule (io_fortran_lib) io_npy
   end subroutine npz_begin
 
   subroutine npz_end(file, file_unit, entries, member, stat, errmsg)
-    !! Finishes the file `member` that `npz_begin` started: writes its CRC, then the central directory and end
-    !! records after it, cuts off anything left beyond them, and closes the archive.
+    !! Finishes the file `member` that `npz_begin` started, after its data was written with status `stat`: writes its
+    !! CRC, then the central directory and end records after it, cuts off anything left beyond them, and closes the
+    !! archive.
     character(len=*),             intent(in)    :: file
     integer,                      intent(in)    :: file_unit
     type(zip_entry),              intent(in)    :: entries(:)
     type(zip_entry),              intent(inout) :: member
-    integer,                      intent(out)   :: stat
-    character(len=*),             intent(out)   :: errmsg
+    integer,                      intent(inout) :: stat
+    character(len=*),             intent(inout) :: errmsg
 
     character(len=:), allocatable :: buffer, cd, ending
     integer(i64)                  :: table(0:255,0:7), crc, pos, left, n, cd_start, cd_size, count
@@ -5766,7 +5624,8 @@ submodule (io_fortran_lib) io_npy
     crc   = MAX_U32
     pos   = member%data_offset + 1_i64
     left  = member%usize
-    stat  = 0
+
+    call flush_written(file_unit, stat, errmsg)
 
     allocate( character(len=min(max(left, 1_i64), CHUNK)) :: buffer )
     do while ( (left > 0_i64) .and. (stat == 0) )                ! Reads the data back, so as not to copy the array
@@ -5776,9 +5635,12 @@ submodule (io_fortran_lib) io_npy
       pos = pos + n; left = left - n
     end do
 
+    if ( is_iostat_end(stat) ) errmsg = "It is shorter than what was written to it. The disk may be full."  ! gfortran
+
     member%crc = ieor(crc, MAX_U32)
 
     if ( stat == 0 ) write(unit=file_unit, pos=member%offset+15_i64, iostat=stat, iomsg=errmsg) le_bytes(member%crc, 4)
+    call flush_written(file_unit, stat, errmsg)
 
     if ( stat == 0 ) then
       call central_directory(entries, member, cd, cd_size)
@@ -5798,24 +5660,13 @@ submodule (io_fortran_lib) io_npy
                le_bytes(min(cd_start, MAX_U32), 4)//le_bytes(0_i64, 2)
 
       write(unit=file_unit, pos=cd_start+1_i64, iostat=stat, iomsg=errmsg) cd(:cd_size), ending
+      call flush_written(file_unit, stat, errmsg)
     end if
 
     if ( stat == 0 ) endfile(unit=file_unit, iostat=stat, iomsg=errmsg)      ! Cuts off what a longer array left
 
-    if ( stat /= 0 ) then
-      stat   = WRITE_ERR
-      errmsg = 'Error writing file "'//file//'": '//trim(errmsg)
-      call close_quietly(file_unit)
-      return
-    end if
-
-    close(unit=file_unit, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    stat=0; errmsg=EMPTY_STR
+    call close_written(file_unit, stat, errmsg)
+    if ( stat /= 0 ) errmsg = 'Error writing file "'//file//'": '//trim(errmsg)
   end subroutine npz_end
 
   subroutine move_bytes(file_unit, from, to, dest, stat, errmsg)
@@ -5835,6 +5686,7 @@ submodule (io_fortran_lib) io_npy
       n = min(to - from - done, CHUNK)
       read(unit=file_unit, pos=from+done+1_i64, iostat=stat, iomsg=errmsg) buffer(:n)
       if ( stat == 0 ) write(unit=file_unit, pos=dest+done+1_i64, iostat=stat, iomsg=errmsg) buffer(:n)
+      call flush_written(file_unit, stat, errmsg)
       done = done + n
     end do
   end subroutine move_bytes

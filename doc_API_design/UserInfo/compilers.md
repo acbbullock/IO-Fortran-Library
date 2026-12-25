@@ -72,6 +72,11 @@ code, so they can affect programs that use it:
   `select case` or `cycle`) uses stack memory that isn't freed until the
   procedure returns, so a long loop can end with a segmentation fault. Do
   the assignment in a procedure of its own instead.
+* `gfortran` 16, and probably earlier: when a disk is full, `close` returns
+  without closing the file or freeing its buffer, if there is still text or
+  data in it. `to_file`, `write_file` and `echo` report the error, but they
+  can't prevent this either. A program that keeps trying, such as one that
+  writes a log, will have too many files open after about 1,000 errors.
 * `gfortran` on Windows (MinGW with the Universal C Runtime, any version):
   formatted I/O reads freed memory, so a program that does a lot of it,
   such as one that converts many numbers with `str`, `String` or `cast`,

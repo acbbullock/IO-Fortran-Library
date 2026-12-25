@@ -68,6 +68,7 @@ module test_support
     procedure(case_procedure), pointer, nopass   :: run      => null()
     integer                                      :: expected = RETURNS
     integer                                      :: status   = FIXED
+    logical                                      :: runtime_leaks = .false.
   end type test_case
 
   type :: test_suite
@@ -174,12 +175,14 @@ contains
     self%current_group = name
   end subroutine group
 
-  subroutine add(self, name, proc, expect, status)
-    !! Registers a case.
+  subroutine add(self, name, proc, expect, status, runtime_leaks)
+    !! Registers a case. `runtime_leaks` is for one that makes gfortran's runtime library leak memory: a leak check
+    !! then ignores what libgfortran allocated, but still reports what the case and the library did.
     class(test_suite), intent(inout) :: self
     character(len=*),  intent(in)    :: name
     procedure(case_procedure)        :: proc
     integer, optional, intent(in)    :: expect, status
+    logical, optional, intent(in)    :: runtime_leaks
 
     type(test_case), allocatable :: grown(:)
     integer                      :: i
@@ -204,6 +207,7 @@ contains
     self%cases(self%n)%run   => proc
     if ( present(expect) ) self%cases(self%n)%expected = expect
     if ( present(status) ) self%cases(self%n)%status   = status
+    if ( present(runtime_leaks) ) self%cases(self%n)%runtime_leaks = runtime_leaks
   end subroutine add
 
   subroutine run(self, title)
@@ -331,6 +335,11 @@ contains
 
         log = logs_dir//trim(c%name)//".log"
         command = shell_word(me)//" --child "//trim(c%name)//" > "//shell_word(log)//" 2>&1"
+
+        if ( c%runtime_leaks .and. (.not. on_windows()) ) then
+          call write_raw(logs_dir//"leaks.supp", "leak:libgfortran"//achar(10))
+          command = "LSAN_OPTIONS=suppressions="//logs_dir//"leaks.supp "//command
+        end if
 
         status = -1; cmdstat = 0
         call execute_command_line(command, wait=.true., exitstat=status, cmdstat=cmdstat)
@@ -794,6 +803,8 @@ contains
   subroutine fresh_output()
     !! Empties the output directories, so that no case sees files from an earlier run.
     integer :: status, cmdstat
+
+    status = 0                                                              ! gfortran reads it
 
     if ( on_windows() ) then
       call execute_command_line("(if exist "//windows_path(out_dir)//" rmdir /s /q "//windows_path(out_dir)//") & " // &
