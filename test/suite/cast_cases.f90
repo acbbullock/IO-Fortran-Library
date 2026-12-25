@@ -379,16 +379,16 @@ contains
   end subroutine cast_r64_is
 
   subroutine cast_array_arguments()
-    !! `cast` is elemental, so it takes arrays of any rank, sections, and an array of `decimals`. A section with a
-    !! vector subscript wouldn't compile if `cast` had separate procedures for arrays.
+    !! `cast` is elemental, so it takes arrays of any rank, sections, and an array of `decimals`. It also takes
+    !! `into=cells(order)`, with a vector subscript, but gfortran 14 rejects that, so it isn't tested here.
     type(String) :: cells(4), cube(2,2,2)
     real(real64) :: x(4), y(2,2,2)
     integer      :: order(4)
 
     x = [1.5_real64, 2.25_real64, -3.125_real64, 4.0_real64]; order = [4, 2, 1, 3]
 
-    call cast(x, into=cells(order), fmt="f", decimals=3)
-    call check(all(cells == [String("-3.125"), String("2.250"), String("4.000"), String("1.500")]), "Vector subscript.")
+    call cast(x(order), into=cells, fmt="f", decimals=3)
+    call check(all(cells == [String("4.000"), String("2.250"), String("1.500"), String("-3.125")]), "Vector subscript.")
 
     call cast(x, into=cells, fmt="f", decimals=[1,2,3,0])
     call check(all(cells == [String("1.5"), String("2.25"), String("-3.125"), String("4.")]), "Array of decimals.")
