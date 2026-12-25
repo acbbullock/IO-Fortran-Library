@@ -432,7 +432,11 @@ submodule (io_fortran_lib) io_string_methods
   end procedure open_file
 
   module procedure flush_written
+    ! gfortran never reports that a flush failed, and it writes one byte too many when it tries again. So with gfortran,
+    ! only `close_written` flushes, once.
+#ifndef __GFORTRAN__
     if ( stat == 0 ) flush(unit=unit, iostat=stat, iomsg=errmsg)
+#endif
   end procedure flush_written
 
   module procedure close_written
@@ -446,8 +450,8 @@ submodule (io_fortran_lib) io_string_methods
     call flush_written(unit, stat, errmsg)
 
 #ifdef __GFORTRAN__
-    ! gfortran doesn't report that a flush or a close failed. An endfile does, but it cuts the file, which could lose
-    ! what another process has appended to it. After an append, the size of the closed file is checked instead. An
+    ! gfortran doesn't report that a close failed either. An endfile does, but it cuts the file, which could lose what
+    ! another process has appended to it. After an append, the size of the closed file is checked instead. An
     ! endfile fails for a device or a pipe with EINVAL or EBADF, which is no error.
     appended = .false.
     if ( present(start) ) appended = (start > 1_i64)

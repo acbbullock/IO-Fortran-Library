@@ -594,6 +594,7 @@ module io_fortran_lib
       !-----------------------------------------------------------------------------------------------------------------
       !! Sends what was written to the system, unless `stat` already says that writing it failed. flang 23 only reports
       !! a full disk here, and another `write` would end the program, so this has to follow every `write` to a file.
+      !! With gfortran it does nothing.
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
       integer,          intent(inout) :: stat

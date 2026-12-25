@@ -32,7 +32,7 @@ contains
     call suite%add("echo_blank_line", echo_blank_line)
     call suite%add("echo_unallocated", echo_unallocated)
     call suite%add("echo_append", echo_append)
-    call suite%add("write_full_disk", write_full_disk)
+    call suite%add("write_full_disk", write_full_disk, runtime_leaks=.true.)
     call suite%add("write_null_device", write_null_device)
     call suite%add("repeat_negative", repeat_negative)
     call suite%add("push_then_everything", push_then_everything)
@@ -262,7 +262,8 @@ contains
 
   subroutine write_full_disk()
     !! Linux has a device that is always full. gfortran and flang only report the error if the library asks for it, and
-    !! for gfortran that depends on whether the data fits in its buffer.
+    !! for gfortran that depends on whether the data fits in its buffer. If it does, gfortran never frees the buffer or
+    !! closes the file, which the library can't prevent.
     integer, parameter :: sizes(3) = [1, 700, 40000]
 
     integer :: i
