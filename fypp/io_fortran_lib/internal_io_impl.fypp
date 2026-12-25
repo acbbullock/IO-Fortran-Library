@@ -1,4 +1,12 @@
 #:include "common.fypp"
+#! The first 90 bits of each power of ten that a real64 needs, as (first 60 bits, last 30 bits). `ten_shift` matches the
+#! shift in scaled_digits.
+#:set FIRST_TEN, LAST_TEN = -308, 341
+#:set ten_shift = lambda q: ((217706*q) >> 16) - 89
+#:set shifted = lambda n, by: n >> by if by >= 0 else n << -by
+#:set ten_bits = lambda q: shifted(10**q, ten_shift(q)) if q >= 0 else (1 << -ten_shift(q))//10**(-q)
+#:set TEN_BITS = [ten_bits(q) for q in range(FIRST_TEN, LAST_TEN + 1)]
+#:set rows = lambda items, n: [", ".join(items[i:i+n]) for i in range(0, len(items), n)]
 ! Generated from fypp/io_fortran_lib/internal_io_impl.fypp by fypp/generate.sh. Edit that file, not this one.
 #include "iofl_config.inc"
 submodule (io_fortran_lib) io_internal
@@ -14,6 +22,35 @@ submodule (io_fortran_lib) io_internal
 
   integer(i64) :: ten_i                                              ! Only the variable of the implied loop below
   integer(i64), parameter :: TENS(0:18) = [(10_i64**ten_i, ten_i = 0_i64, 18_i64)]
+
+  ! The first 90 bits of 10**q, rounded down: 2**30*TEN_HIGH(q) + TEN_LOW(q). Found when the source is generated.
+  integer, parameter :: FIRST_TEN = ${FIRST_TEN}$, LAST_TEN = ${LAST_TEN}$
+
+  integer(i64), parameter :: TEN_HIGH(FIRST_TEN:LAST_TEN) = [ &
+#:set table = rows(["%d_i64" % (bits >> 30) for bits in TEN_BITS], 4)
+#:for i, row in enumerate(table)
+    ${row}$${"," if i < len(table) - 1 else ""}$ &
+#:endfor
+  ]
+
+  integer, parameter :: TEN_LOW(FIRST_TEN:LAST_TEN) = [ &
+#:set table = rows(["%d" % (bits & (2**30 - 1)) for bits in TEN_BITS], 9)
+#:for i, row in enumerate(table)
+    ${row}$${"," if i < len(table) - 1 else ""}$ &
+#:endfor
+  ]
+
+  type :: number_style
+    !-------------------------------------------------------------------------------------------------------------------
+    !! How to write real numbers of one kind in `fmt="e"` or `fmt="f"`. With `fmt="f"`, a number has `f_digits`
+    !! significant digits, unless `decimals` is `fixed` and gives it fewer, which it can only do `below` some size.
+    !-------------------------------------------------------------------------------------------------------------------
+    logical          :: scientific = .true., fixed = .false.
+    integer          :: d = 0                              ! Digits after the mark, or after the first digit in `f` form
+    integer          :: e_digits = 0, f_digits = 0
+    character(len=1) :: mark = POINT
+    real(r64)        :: below = 0e0_r64
+  end type number_style
 
   integer, parameter :: READ_DONE = 0, READ_LATER = 1, READ_ALONE = 2 ! What quick_real did with a number
 
@@ -328,9 +365,9 @@ submodule (io_fortran_lib) io_internal
 #:endfor
 
   ! format_numbers ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  ! Where one product or quotient leaves no doubt about the digits of a number, they are written without the compiler's
-  ! runtime library. The other numbers are formatted with one `write`, because each internal `write` costs more than the
-  ! number it writes. What is left, such as very large numbers in `fmt="f"`, is formatted alone, as `str` does.
+  ! `quick_text` writes most numbers without the compiler's runtime library. The others, and all `real128` numbers, are
+  ! formatted with one `write`, because each internal `write` costs more than the number it writes. What is left, such
+  ! as very large numbers in `fmt="f"`, is formatted alone, as `str` does.
 #:for k in REAL_KINDS
 #:if k in QUAD_KINDS
 #ifdef IOFL_HAS_R128
@@ -338,24 +375,17 @@ submodule (io_fortran_lib) io_internal
   module procedure format_numbers_${k}$
     integer, parameter :: E_DECIMALS = ${E_DECIMALS[k]}$, E_DIGITS = ${E_DIGITS[k]}$, F_DIGITS = ${F_DIGITS[k]}$
 
+    type(number_style)                   :: style
     character(len=TEXT_WIDTH*MOST_TEXTS) :: fields
     character(len=:), allocatable        :: alone, zero
     character(len=F_DIGITS)              :: first_digits
     character(len=32)                    :: edit
     character(len=5)                     :: decimal
-    character(len=1)                     :: mark
-    real(${k}$)                            :: later(MOST_TEXTS), below
+    real(${k}$)                            :: later(MOST_TEXTS)
     integer                              :: which(MOST_TEXTS)
-    integer                              :: d, w, i, j, n, power, first
-#:if k in SAME_SIZE_INT
-    integer(i64)                         :: digits
-    logical                              :: certain
-#:endif
-    logical                              :: scientific, fixed
+    integer                              :: w, i, j, n, power, first
 
     decimal = decimal_of(locale)
-    mark    = POINT
-    if ( decimal == "COMMA" ) mark = COMMA
 
     if ( fmt == "z" ) then
 #:if k in SAME_SIZE_INT
@@ -373,32 +403,9 @@ submodule (io_fortran_lib) io_internal
       return
     end if
 
-    ! With `fmt="f"`, every number has F_DIGITS significant digits unless `decimals` gives it fewer. A number below
-    ! `below` has room for all of the `decimals`.
-    scientific = (fmt == "e")
-    fixed      = (.not. scientific) .and. present(decimals)
-    below      = 0e0_${k}$
-
-    if ( scientific ) then
-      d = E_DECIMALS
-      if ( present(decimals) ) d = max(min(decimals, E_DECIMALS), 0)
-    else if ( fixed ) then
-      d = max(min(decimals, F_DIGITS + 10), 0)
-      if ( d == max(decimals, 0) ) below = 10e0_${k}$**(F_DIGITS - 1 - d)
-    else
-      d = F_DIGITS - 1
-    end if
-
-    if ( fixed ) then
-      w    = max(F_DIGITS - 1 - d, 1) + d + 4
-      edit = "(*"//trim(f_edit(w, d))//")"
-    else
-      w    = d + E_DIGITS + 8
-      edit = "(*"//trim(e_edit(w, d, E_DIGITS))//")"
-    end if
-
-    zero = real_text(0e0_${k}$, decimal, fmt, decimals)
-    n    = 0
+    style = style_of(decimal, fmt, decimals, E_DECIMALS, E_DIGITS, F_DIGITS)
+    zero  = real_text(0e0_${k}$, decimal, fmt, decimals)
+    n     = 0
 
     do i = 1, size(x)
       lengths(i) = 0
@@ -412,38 +419,29 @@ submodule (io_fortran_lib) io_internal
       end if
 
       if ( .not. ieee_is_finite(x(i)) ) cycle
-      if ( fixed .and. (.not. (abs(x(i)) < below)) ) cycle
+      if ( style%fixed .and. (.not. (abs(x(i)) < style%below)) ) cycle
 #:if k in SAME_SIZE_INT
 
-      if ( fixed ) then
-        call scaled_digits(real(abs(x(i)), r64), d, digits, certain)
-        if ( (digits == 0_i64) .and. (x(i) < 0e0_${k}$) ) certain = .false.             ! Compilers differ on "-0.00"
-
-        if ( certain ) then
-          call place_mark(digits, d, x(i) < 0e0_${k}$, mark, texts(i), lengths(i)); cycle
-        end if
-      else
-        call first_digits_of(real(abs(x(i)), r64), d + 1, digits, power, certain)
-
-        if ( certain ) then
-          if ( scientific ) then
-            call e_field(digits, d, power, E_DIGITS, x(i) < 0e0_${k}$, mark, texts(i), lengths(i))
-          else
-            call put_digits(digits, first_digits)
-            call move_mark(first_digits, power, x(i) < 0e0_${k}$, mark, texts(i), lengths(i))
-          end if
-
-          cycle
-        end if
-      end if
+      call quick_text(real(x(i), kind=r64), style, texts(i), lengths(i))
+      if ( lengths(i) > 0 ) cycle
 #:endif
 
       n = n + 1; later(n) = x(i); which(n) = i
     end do
 
-    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
-    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
-    if ( n > 0 ) write(unit=fields(:n*w), fmt=edit, decimal=decimal) later(:n)
+    if ( n > 0 ) then
+      if ( style%fixed ) then
+        w    = max(F_DIGITS - 1 - style%d, 1) + style%d + 4
+        edit = "(*"//trim(f_edit(w, style%d))//")"
+      else
+        w    = style%d + E_DIGITS + 8
+        edit = "(*"//trim(e_edit(w, style%d, E_DIGITS))//")"
+      end if
+
+      ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
+      ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
+      write(unit=fields(:n*w), fmt=edit, decimal=decimal) later(:n)
+    end if
 
     do j = 1, n
       i = which(j)
@@ -455,10 +453,10 @@ submodule (io_fortran_lib) io_internal
           first = first + 1
         end do
 
-        if ( scientific .or. fixed ) then
+        if ( style%scientific .or. style%fixed ) then
           lengths(i) = w - first + 1
           texts(i)(:lengths(i)) = field(first:)
-          if ( scientific ) texts(i)(lengths(i)-E_DIGITS-1:lengths(i)-E_DIGITS-1) = "e"
+          if ( style%scientific ) texts(i)(lengths(i)-E_DIGITS-1:lengths(i)-E_DIGITS-1) = "e"
         else
           if ( later(j) < 0e0_${k}$ ) first = first + 1
           first_digits(1:1) = field(first:first)
@@ -470,7 +468,7 @@ submodule (io_fortran_lib) io_internal
           end do
           if ( field(w-E_DIGITS:w-E_DIGITS) == "-" ) power = -power
 
-          call move_mark(first_digits, power, later(j) < 0e0_${k}$, mark, texts(i), lengths(i))
+          call move_mark(first_digits, power, later(j) < 0e0_${k}$, style%mark, texts(i), lengths(i))
         end if
       end associate
     end do
@@ -796,67 +794,167 @@ submodule (io_fortran_lib) io_internal
     text(:length) = buffer(first:)
   end subroutine int_field
 
-  pure subroutine scaled_digits(x, power, digits, certain)
+  pure function style_of(decimal, fmt, decimals, e_decimals, e_digits, f_digits) result(style)
+    character(len=*), intent(in)           :: decimal, fmt
+    integer,          intent(in), optional :: decimals
+    integer,          intent(in)           :: e_decimals, e_digits, f_digits
+    type(number_style)                     :: style
+
+    style%scientific = (fmt == "e")
+    style%fixed      = (.not. style%scientific) .and. present(decimals)
+    style%e_digits   = e_digits
+    style%f_digits   = f_digits
+    if ( decimal == "COMMA" ) style%mark = COMMA
+
+    if ( style%scientific ) then
+      style%d = e_decimals
+      if ( present(decimals) ) style%d = max(min(decimals, e_decimals), 0)
+    else if ( style%fixed ) then
+      style%d = max(min(decimals, f_digits + 10), 0)
+      if ( style%d == max(decimals, 0) ) style%below = 10e0_r64**(f_digits - 1 - style%d)
+    else
+      style%d = f_digits - 1
+    end if
+  end function style_of
+
+  pure subroutine quick_text(x, style, text, length)
     !-------------------------------------------------------------------------------------------------------------------
-    !! Rounds `x*10**power` to an integer, for a positive `x`. A power of ten up to 10**22 is exact, so the product is
-    !! off by at most half a unit in its last place, and the integer is `certain` unless a tie is that close.
+    !! Gives the text of a finite `x` other than zero as `text(:length)`, without the compiler's runtime library. If
+    !! that can't be done, `length` is zero: when `x` is halfway between two decimals, where compilers may differ, or
+    !! when it has an unusual number of digits.
+    !-------------------------------------------------------------------------------------------------------------------
+    real(r64),                 intent(in)    :: x
+    type(number_style),        intent(in)    :: style
+    character(len=TEXT_WIDTH), intent(inout) :: text
+    integer,                   intent(out)   :: length
+
+    character(len=18) :: first_digits
+    integer(i64)      :: m, digits
+    integer           :: e, power
+    logical           :: certain, negative
+
+    length   = 0
+    negative = (x < 0e0_r64)
+
+    call take_apart(x, m, e)
+
+    if ( style%fixed ) then
+      if ( .not. (abs(x) < style%below) ) return
+
+      call scaled_digits(m, e, style%d, digits, certain)
+
+      if ( .not. certain ) return
+      if ( negative .and. (digits == 0_i64) ) return                                     ! Compilers differ on "-0.00"
+
+      call place_mark(digits, style%d, negative, style%mark, text, length)
+    else
+      call first_digits_of(m, e, style%d + 1, digits, power, certain)
+      if ( .not. certain ) return
+
+      if ( style%scientific ) then
+        call e_field(digits, style%d, power, style%e_digits, negative, style%mark, text, length)
+      else
+        call put_digits(digits, first_digits(:style%f_digits))
+        call move_mark(first_digits(:style%f_digits), power, negative, style%mark, text, length)
+      end if
+    end if
+  end subroutine quick_text
+
+  pure subroutine take_apart(x, m, e)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds `abs(x) = m*2**e` for a finite `x` other than zero, where `m` has 53 bits.
     !-------------------------------------------------------------------------------------------------------------------
     real(r64),    intent(in)  :: x
-    integer,      intent(in)  :: power
+    integer(i64), intent(out) :: m
+    integer,      intent(out) :: e
+
+    integer(i64) :: bits
+    integer      :: shift
+
+    bits = transfer(x, 0_i64)
+    m    = ibits(bits, 0, 52)
+    e    = int(ibits(bits, 52, 11))
+
+    if ( e == 0 ) then                                                                                     ! Subnormal
+      shift = leadz(m) - 11
+      m     = shiftl(m, shift)
+      e     = -1074 - shift
+    else
+      m = ibset(m, 52)
+      e = e - 1075
+    end if
+  end subroutine take_apart
+
+  pure subroutine scaled_digits(m, e, q, digits, certain)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Rounds `m*2**e*10**q` to an integer, where `m` has 53 bits. The product with the first 90 bits of `10**q` is off
+    !! by less than one part in `2**89`, so the integer is `certain` unless the product is almost halfway between two.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer(i64), intent(in)  :: m
+    integer,      intent(in)  :: e, q
     integer(i64), intent(out) :: digits
     logical,      intent(out) :: certain
 
-    integer              :: i
-    real(r64), parameter :: POWERS(0:22) = [(10e0_r64**i, i = 0, 22)]
-    real(r64)            :: scaled, rest
+    integer(i64), parameter :: LOW_30 = 2_i64**30 - 1_i64, MARGIN = 2_i64**24
+
+    integer(i64) :: m0, m1, t0, t1, t2, c1, c2, top, middle, rest
+    integer      :: shift, k
 
     digits = 0_i64; certain = .false.
-    if ( abs(power) > 22 ) return
+    if ( (q < FIRST_TEN) .or. (q > LAST_TEN) ) return
 
-    if ( power < 0 ) then
-      scaled = x/POWERS(-power)
+    ! The product is (top*2**60 + middle)/2**shift, and 10**q is its 90 bits times 2**(217706*q/2**16 - 89)
+    shift = 59 - e - shifta(217706*q, 16)
+    if ( shift < 51 ) return                                                                  ! Too large for `digits`
+
+    m0 = iand(m, LOW_30); m1 = shiftr(m, 30)
+    t0 = int(TEN_LOW(q), i64); t1 = iand(TEN_HIGH(q), LOW_30); t2 = shiftr(TEN_HIGH(q), 30)
+
+    c1  = m0*t1 + m1*t0 + shiftr(m0*t0, 30)
+    c2  = m0*t2 + m1*t1 + shiftr(c1, 30)
+    top = m1*t2 + shiftr(c2, 30)
+
+    middle = ior(shiftl(iand(c2, LOW_30), 30), iand(c1, LOW_30))
+
+    if ( shift <= 60 ) then
+      digits = ior(shiftl(top, 60 - shift), shiftr(middle, shift))
+      rest   = iand(middle, shiftl(1_i64, shift) - 1_i64) - shiftl(1_i64, shift - 1)
     else
-      scaled = x*POWERS(power)
+      k = shift - 60
+
+      if ( k >= 55 ) then                                                                         ! Less than a quarter
+        certain = .true.; return
+      end if
+
+      digits = shiftr(top, k)
+      rest   = ior(shiftl(iand(top, shiftl(1_i64, k) - 1_i64), 60 - k), shiftr(middle, k)) - 2_i64**59
     end if
 
-    if ( .not. (scaled < 1e15_r64) ) return
-
-    digits  = int(scaled, i64)
-    rest    = scaled - real(digits, r64)
-    certain = abs(rest - 0.5_r64) > scaled*epsilon(scaled)
-    if ( rest > 0.5_r64 ) digits = digits + 1_i64
+    certain = abs(rest) > MARGIN
+    if ( rest > 0_i64 ) digits = digits + 1_i64
   end subroutine scaled_digits
 
-  pure subroutine first_digits_of(x, count, digits, power, certain)
+  pure subroutine first_digits_of(m, e, count, digits, power, certain)
     !-------------------------------------------------------------------------------------------------------------------
-    !! Finds the first `count` significant digits of a positive `x`, rounded, and the `power` of ten of the first one.
+    !! Finds the first `count` significant digits of `m*2**e`, rounded, and the `power` of ten of the first one. There
+    !! can be up to 18 digits.
     !-------------------------------------------------------------------------------------------------------------------
-    real(r64),    intent(in)  :: x
-    integer,      intent(in)  :: count
+    integer(i64), intent(in)  :: m
+    integer,      intent(in)  :: e, count
     integer(i64), intent(out) :: digits
     integer,      intent(out) :: power
     logical,      intent(out) :: certain
 
-    logical :: untried
-
-    digits = 0_i64; power = 0; certain = .false.
-    if ( count > 15 ) return
-
     ! The binary exponent times log10(2), rounded down, is the power or one less
-    power = int(shifta(1292913986_i64*(ibits(transfer(x, 0_i64), 52, 11) - 1023_i64), 32))
-    call scaled_digits(x, count - 1 - power, digits, certain)
+    power = int(shifta(1292913986_i64*(e + 52), 32))
+    call scaled_digits(m, e, count - 1 - power, digits, certain)
 
-    if ( (.not. certain) .and. (digits /= 0_i64) ) return      ! Near a tie, which the next power would round once more
-
-    untried = (digits == 0_i64)                                ! The power of ten or the product was out of range
-
-    if ( untried .or. (digits >= TENS(count)) ) then
+    if ( certain .and. (digits >= TENS(count)) ) then
       power = power + 1
-      call scaled_digits(x, count - 1 - power, digits, certain)
+      call scaled_digits(m, e, count - 1 - power, digits, certain)
     end if
 
     certain = certain .and. (digits >= TENS(count-1)) .and. (digits < TENS(count))
-    if ( untried .and. (digits == TENS(count-1)) ) certain = .false.             ! Maybe rounded up from one power less
   end subroutine first_digits_of
 
   pure subroutine put_digits(digits, text)
@@ -927,7 +1025,7 @@ submodule (io_fortran_lib) io_internal
 
     before = 1
 
-    do while ( before + d <= 15 )
+    do while ( before + d <= 18 )
       if ( digits < TENS(before+d) ) exit
       before = before + 1
     end do
@@ -941,7 +1039,8 @@ submodule (io_fortran_lib) io_internal
     !-------------------------------------------------------------------------------------------------------------------
     !! Gives the text in `fmt="f"` of a number from all of its significant digits and the power of ten of the first one.
     !! `length` is zero if it doesn't fit, or has more digits before the mark than there are. It's also zero if the
-    !! number is so close to a power of ten that `real_text`, which rounds a logarithm, may count its digits otherwise.
+    !! number is just below a power of ten, or near one of 0.1 or less. There, `real_text` counts the digits with a
+    !! rounded logarithm, and may find one more.
     !-------------------------------------------------------------------------------------------------------------------
     character(len=*), intent(in)    :: digits
     integer,          intent(in)    :: power
@@ -959,7 +1058,7 @@ submodule (io_fortran_lib) io_internal
 
     if ( digits(1:1) == "9" ) then
       if ( verify(digits(2:near), "9") == 0 ) return
-    else if ( digits(1:1) == "1" ) then
+    else if ( (digits(1:1) == "1") .and. (power < 0) ) then
       if ( verify(digits(2:near), "0") == 0 ) return
     end if
 
@@ -1067,8 +1166,8 @@ submodule (io_fortran_lib) io_internal
     integer,          parameter :: E_DECIMALS = ${E_DECIMALS[k]}$, E_DIGITS = ${E_DIGITS[k]}$, F_DIGITS = ${F_DIGITS[k]}$
     character(len=*), parameter :: E_FMT = "(es${E_DECIMALS[k] + E_DIGITS[k] + 8}$.${E_DECIMALS[k]}$e${E_DIGITS[k]}$)"
 
-    character(len=64) :: field                                         ! Wider than any `es` text, at most 47 characters
-    integer           :: d, e, i, n
+    character(len=TEXT_WIDTH) :: field                                 ! Wider than any `es` text, at most 47 characters
+    integer                   :: d, e, i, n
 
     if ( fmt == "z" ) then
 #:if k == "r128"
@@ -1103,6 +1202,14 @@ submodule (io_fortran_lib) io_internal
       if ( ieee_is_negative(x) ) text = "-"//text
       return
     end if
+#:if k in SAME_SIZE_INT
+
+    call quick_text(real(x, kind=r64), style_of(decimal, fmt, decimals, E_DECIMALS, E_DIGITS, F_DIGITS), field, n)
+
+    if ( n > 0 ) then
+      text = field(:n); return
+    end if
+#:endif
 
     if ( fmt == "e" ) then
       d = E_DECIMALS

@@ -19,12 +19,13 @@ Work toward 2.4.
   The gain is largest for `real32` and for short decimals, and smallest for `real64` with 17 or 18 digits with flang.
   The numbers are the same as before, except with ifx: a number exactly halfway between two that its kind can hold, such
   as `2101800000.0` in `real32`, was sometimes one bit off, and most of these are now right (#114).
-* `to_file` writes numbers to text files faster: integers 2 to 4 times, `real32` at least 5 times, `fmt="z"` at least 3
-  times and `real64` with `fmt="f"` at least 2.5 times as fast, or about 20 times with a few `decimals`. `real64` with
-  all of its digits in `fmt="e"`, the default, gains 1.2 to 1.9 times. Besides the array, `to_file` now needs a few MiB
-  of memory for a file of any size, where it needed several times the size of the file. The library now finds up to 15
-  digits of a number itself, and writes the file in blocks, without making a `String` for each number. The files are the
-  same as before, except as listed under Fixed (#115).
+* `to_file` writes numbers to text files faster: integers 2 to 4 times, and `real32`, `real64` and complex numbers of
+  those kinds 4 to 14 times, or about 20 times with `fmt="f"` and a few `decimals`. Besides the array, it now needs a
+  few MiB of memory for a file of any size, where it needed several times the size of the file. It writes the file in
+  blocks, without making a `String` for each number. The files are the same as before, except as listed under Fixed
+  (#115, #116).
+* `str`, `String` and `cast` turn `real32` and `real64` numbers into text 3 to 14 times as fast. The library now finds
+  the digits itself, with integer arithmetic. The text is the same as before (#116).
 
 ### Fixed
 

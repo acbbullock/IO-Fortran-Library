@@ -48,6 +48,7 @@ contains
     call suite%add("cast_invalid_args_stat", cast_invalid_args_stat)
     call suite%add("cast_array_stat", cast_array_stat)
     call suite%add("eu_zero_cast_round_trip", eu_zero_cast_round_trip)
+    call suite%add("cast_array_arguments", cast_array_arguments)
   end subroutine register_cast
 
   subroutine cast_int_letters()
@@ -376,6 +377,32 @@ contains
     call check((status == 0) .and. (abs(value - expected) <= 1e-12_real64*abs(expected)), &
                'Should be valid: "'//text//'"')
   end subroutine cast_r64_is
+
+  subroutine cast_array_arguments()
+    !! `cast` is elemental, so it takes arrays of any rank, sections, and an array of `decimals`. It also takes
+    !! `into=cells(order)`, with a vector subscript, but gfortran 14 rejects that, so it isn't tested here.
+    type(String) :: cells(4), cube(2,2,2)
+    real(real64) :: x(4), y(2,2,2)
+    integer      :: order(4)
+
+    x = [1.5_real64, 2.25_real64, -3.125_real64, 4.0_real64]; order = [4, 2, 1, 3]
+
+    call cast(x(order), into=cells, fmt="f", decimals=3)
+    call check(all(cells == [String("4.000"), String("2.250"), String("1.500"), String("-3.125")]), "Vector subscript.")
+
+    call cast(x, into=cells, fmt="f", decimals=[1,2,3,0])
+    call check(all(cells == [String("1.5"), String("2.25"), String("-3.125"), String("4.")]), "Array of decimals.")
+
+    call cast(x(4:1:-3), into=cells(1:3:2), fmt="f", decimals=1)
+    call check(all(cells == [String("4.0"), String("2.25"), String("1.5"), String("4.")]), "Sections.")
+
+    call cast(7, into=cells)
+    call check(all(cells == String("7")), "One number into every element.")
+
+    y = reshape([x, 2*x], [2,2,2])
+    call cast(y, into=cube)
+    call check(all(cube == String(y)), "Rank 3.")
+  end subroutine cast_array_arguments
 
   subroutine cast_r64_fails(text, locale)
     character(len=*), intent(in) :: text, locale

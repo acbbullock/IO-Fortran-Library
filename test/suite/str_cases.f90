@@ -2,7 +2,7 @@ module str_cases
   !---------------------------------------------------------------------------------------------------------------------
   !! `str` and `String`: number formatting, special and extreme values, rounding, and locales.
   !---------------------------------------------------------------------------------------------------------------------
-  use, intrinsic :: iso_fortran_env, only: real64
+  use, intrinsic :: iso_fortran_env, only: real32, real64
   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_is_negative
   use io_fortran_lib, only: cast, str, operator(==), operator(+), operator(<), operator(>)
   use test_support, only: test_suite, STOPS, check, expect_equal
@@ -33,6 +33,8 @@ contains
     call suite%add("decimals_round_fmt_f", decimals_round_fmt_f)
     call suite%add("digits_same_for_negative", digits_same_for_negative)
     call suite%add("complex_zero_part_fmt_f", complex_zero_part_fmt_f)
+    call suite%add("str_exact_digits", str_exact_digits)
+    call suite%add("str_matches_write", str_matches_write)
   end subroutine register_str
 
   subroutine str_invalid_fmt()
@@ -133,6 +135,66 @@ contains
     call check(str((1.0_real64,0.0_real64), fmt="f") == "("//str(1.0_real64, fmt="f")//",0.0)", "Zero imag part.")
     call check(str((0.0_real64,1.0_real64), fmt="f") == "(0.0,"//str(1.0_real64, fmt="f")//")", "Zero real part.")
   end subroutine complex_zero_part_fmt_f
+
+  subroutine str_exact_digits()
+    !! Numbers whose digits are known: at the ends of the range, at powers of ten, and rounded up to one.
+    call expect_equal(str(2.2250738585072014e-308_real64), "2.22507385850720138e-308", "The smallest normal number.")
+    call expect_equal(str(1.7976931348623157e308_real64), "1.79769313486231571e+308", "The largest number.")
+    call expect_equal(str(0.1_real64), "1.00000000000000006e-001", "0.1.")
+    call expect_equal(str(-1.0_real64/3.0_real64), "-3.33333333333333315e-001", "-1/3.")
+    call expect_equal(str(1.0e23_real64), "9.99999999999999916e+022", "1e23, which is below 10**23.")
+    call expect_equal(str(9.999_real64, decimals=2), "1.00e+001", "Rounded up to a power of ten.")
+    call expect_equal(str(9.999_real64, fmt="f", decimals=2), "10.00", 'Rounded up with fmt="f".')
+    call expect_equal(str(0.004_real64, fmt="f", decimals=2), "0.00", "Rounded down to zero.")
+    call expect_equal(str(7.0e-23_real64, decimals=0), "7.e-023", "One digit.")
+    call expect_equal(str(1000.0_real64, fmt="f"), "1000.00000000000000", 'A power of ten with fmt="f".')
+    call expect_equal(str(123456789012345680.0_real64, fmt="f"), "123456789012345680.", "No decimals left.")
+    call expect_equal(str(0.1_real32), "1.00000001e-01", "0.1 in real32.")
+    call expect_equal(str(3.4028235e38_real32), "3.40282347e+38", "The largest real32 number.")
+  end subroutine str_exact_digits
+
+  subroutine str_matches_write()
+    !! The library finds the digits of `real32` and `real64` numbers itself, with a table of powers of ten. They must be
+    !! the ones that the compiler writes, for every exponent.
+    real(real64) :: x
+    real(real32) :: y
+    integer      :: e, i
+
+    do e = minexponent(x) - 1, maxexponent(x) - 1
+      do i = 0, 2
+        x = scale(1.0_real64 + i*0.31830988618379067_real64, e)
+
+        if ( str(x) /= written(x, "(es28.17e3)") ) then
+          call check(.false., "str gave "//str(x)//", and write gave "//written(x, "(es28.17e3)")); return
+        end if
+
+        if ( str(x, decimals=6) /= written(x, "(es28.6e3)") ) then
+          call check(.false., "str gave "//str(x, decimals=6)//", and write gave "//written(x, "(es28.6e3)")); return
+        end if
+      end do
+    end do
+
+    do e = minexponent(y) - 1, maxexponent(y) - 1
+      do i = 0, 2
+        y = scale(1.0_real32 + i*0.318309886_real32, e)
+        call expect_equal(str(y), written(real(y, kind=real64), "(es28.8e2)"), "real32")
+      end do
+    end do
+  end subroutine str_matches_write
+
+  function written(x, fmt) result(text)
+    real(real64),     intent(in)  :: x
+    character(len=*), intent(in)  :: fmt
+    character(len=:), allocatable :: text
+
+    character(len=28) :: field
+    integer           :: i
+
+    write(unit=field, fmt=fmt) x
+    i = index(field, "E")
+    field(i:i) = "e"
+    text = trim(adjustl(field))
+  end function written
 
   subroutine read_back(text, value)
     character(len=*), intent(in)  :: text
