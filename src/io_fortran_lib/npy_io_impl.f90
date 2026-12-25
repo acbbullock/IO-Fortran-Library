@@ -48,6 +48,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("c", 16), shape(x, kind=i64))
 
@@ -62,8 +63,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -136,6 +138,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("c", 8), shape(x, kind=i64))
 
@@ -150,8 +153,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -224,6 +228,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("f", 8), shape(x, kind=i64))
 
@@ -238,8 +243,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -312,6 +318,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("f", 4), shape(x, kind=i64))
 
@@ -326,8 +333,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -400,6 +408,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("i", 8), shape(x, kind=i64))
 
@@ -414,8 +423,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -488,6 +498,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("i", 4), shape(x, kind=i64))
 
@@ -502,8 +513,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -576,6 +588,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("i", 2), shape(x, kind=i64))
 
@@ -590,8 +603,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -664,6 +678,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("i", 1), shape(x, kind=i64))
 
@@ -678,8 +693,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -752,6 +768,7 @@ submodule (io_fortran_lib) io_npy
     type(zip_entry),  allocatable :: entries(:)
     type(zip_entry)               :: member
     integer                       :: file_unit
+    logical                       :: exists
 
     header = npy_header(descr_of("b", 1), shape(x, kind=i64))
 
@@ -766,8 +783,9 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
+      call find_file(file, "write", exists, stat, errmsg)
+      if ( stat == 0 ) open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", &
+                             access="stream", iostat=stat, iomsg=errmsg )
 
       if ( stat /= 0 ) then
         stat = WRITE_ERR; return
@@ -5227,7 +5245,7 @@ submodule (io_fortran_lib) io_npy
     allocate( shp(0) ); descr = EMPTY_STR; fortran_order = .false.; file_unit = input_unit
     where = 'file "'//file//'"'; data_end = 0_i64; start = 1_i64
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( (stat == 0) .and. (.not. exists) ) then
       stat   = READ_ERR
@@ -5455,7 +5473,7 @@ submodule (io_fortran_lib) io_npy
     stat_=0; errmsg_=EMPTY_STR
     allocate( names(0) )
 
-    inquire(file=file, exist=exists, iostat=stat_, iomsg=errmsg_)
+    call find_file(file, "read", exists, stat_, errmsg_)
 
     if ( (stat_ == 0) .and. (.not. exists) ) then
       stat_   = READ_ERR
@@ -5714,7 +5732,7 @@ submodule (io_fortran_lib) io_npy
 
     allocate( entries(0) ); file_unit = input_unit
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "readwrite", exists, stat, errmsg)
 
     if ( stat == 0 ) then
       if ( exists ) then

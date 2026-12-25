@@ -508,6 +508,17 @@ module io_fortran_lib
       logical,          intent(in) :: handled
     end subroutine stop_if_unhandled
 
+    recursive module subroutine find_file(file, action, exists, stat, errmsg)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Finds out whether a file exists. With flang, it is an error if it does but may not be opened for `action`,
+      !! which is `"read"`, `"write"` or `"readwrite"`: flang 23 deletes a file that it fails to open.
+      !-----------------------------------------------------------------------------------------------------------------
+      character(len=*), intent(in)    :: file, action
+      logical,          intent(out)   :: exists
+      integer,          intent(out)   :: stat
+      character(len=*), intent(inout) :: errmsg
+    end subroutine find_file
+
     module subroutine close_quietly(unit)
       !-----------------------------------------------------------------------------------------------------------------
       !! Closes a file while handling another error, which is the one to report.

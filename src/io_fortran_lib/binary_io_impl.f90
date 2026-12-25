@@ -18,7 +18,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -99,7 +99,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -179,7 +179,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -261,7 +261,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -342,7 +342,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -422,7 +422,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -503,7 +503,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -583,7 +583,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -663,7 +663,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -743,7 +743,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "write", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
@@ -826,7 +826,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -940,7 +940,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -1053,7 +1053,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -1168,7 +1168,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -1282,7 +1282,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -1395,7 +1395,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -1509,7 +1509,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -1622,7 +1622,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -1735,7 +1735,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
@@ -1848,7 +1848,7 @@ submodule (io_fortran_lib) io_binary
     exists    = .false.
     file_unit = 0
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+    call find_file(file, "read", exists, stat, errmsg)
 
     if ( stat /= 0 ) then
       stat = READ_ERR; return
