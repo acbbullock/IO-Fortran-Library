@@ -27,6 +27,8 @@ contains
     call suite%add("join_no_tokens", join_no_tokens)
     call suite%add("join_unallocated_tokens", join_unallocated_tokens)
     call suite%add("trim_whitespace", trim_whitespace)
+    call suite%add("replace_edge_cases", replace_edge_cases)
+    call suite%add("methods_on_long_text", methods_on_long_text)
     call suite%add("echo_blank_line", echo_blank_line)
     call suite%add("echo_unallocated", echo_unallocated)
     call suite%add("repeat_negative", repeat_negative)
@@ -151,7 +153,74 @@ contains
     s = String(IOFL_TAB//IOFL_LF//"  ")
     r = s%trim()
     call expect_equal(r%len(), 0, "All whitespace trims to empty.")
+    call s%trim_inplace()
+    call check(s == r, "The inplace form should agree for whitespace only.")
+    s = String(achar(8)//achar(11)//"x"//achar(12)//achar(14)//achar(12))
+    r = s%trim()
+    call check(r%as_str() == achar(8)//achar(11)//"x"//achar(12)//achar(14), &
+               "Only codes 9 to 13 and the space are whitespace.")
   end subroutine trim_whitespace
+
+  subroutine replace_edge_cases()
+    !! Matches that overlap, touch, or are at the ends, from both directions, and text that has no matches.
+    call expect_replaced("aaa", "aa", "b", "ba", "ab")
+    call expect_replaced("ababa", "aba", "-", "-ba", "ab-")
+    call expect_replaced("a,b,,c", ",", "; ", "a; b; ; c", "a; b; ; c")
+    call expect_replaced(",,", ",", "", "", "")
+    call expect_replaced("x--y--", "--", "", "xy", "xy")
+    call expect_replaced("abc", "abc", "a longer text", "a longer text", "a longer text")
+    call expect_replaced("abc", "d", "x", "abc", "abc")
+    call expect_replaced("abab", "abb", "x", "abab", "abab")
+    call expect_replaced("abc", "", "x", "abc", "abc")
+    call expect_replaced("ab", "abc", "x", "ab", "ab")
+    call expect_replaced("", "a", "x", "", "")
+  end subroutine replace_edge_cases
+
+  subroutine expect_replaced(text, match, substring, forward, backward)
+    character(len=*), intent(in) :: text, match, substring, forward, backward
+
+    type(String) :: s, r
+
+    s = String(text)
+    r = s%replace(match, substring)
+    call expect_equal(r%as_str(), forward, 'Replacing "'//match//'" in "'//text//'".')
+    r = s%replace(String(match), String(substring), back=.true.)
+    call expect_equal(r%as_str(), backward, 'Replacing "'//match//'" in "'//text//'" from the end.')
+
+    r = s
+    call r%replace_inplace(match, String(substring))
+    call expect_equal(r%as_str(), forward, 'Replacing "'//match//'" in place.')
+    call s%replace_inplace(String(match), substring, back=.true.)
+    call expect_equal(s%as_str(), backward, 'Replacing "'//match//'" in place from the end.')
+  end subroutine expect_replaced
+
+  subroutine methods_on_long_text()
+    !! Text longer than the usual 8 MiB stack. The results of these methods were once on the stack with ifx and flang.
+    character(len=10000) :: block
+    type(String)         :: s, r
+    integer              :: i
+
+    do i = 1, len(block), 4
+      block(i:i+3) = " ab,"
+    end do
+
+    do i = 1, 1000
+      call s%push(block)
+    end do
+
+    r = s%to_upper()
+    call expect_equal(r%count(" AB,"), 2500000, "to_upper.")
+    r = r%to_lower()
+    call check(r == s, "to_lower.")
+    r = s%trim()
+    call expect_equal(r%len(), 9999999, "trim.")
+    r = s%trim(" ,")
+    call expect_equal(r%len(), 9999998, "trim with chars.")
+    r = s%replace(",", "; ")
+    call expect_equal(r%len(), 12500000, "replace.")
+    call r%replace_inplace("; ", ",", back=.true.)
+    call check(r == s, "replace_inplace with back.")
+  end subroutine methods_on_long_text
 
   subroutine echo_blank_line()
     character(len=:), allocatable :: file

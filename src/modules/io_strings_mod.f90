@@ -59,10 +59,12 @@ module io_strings
     character(len=len(string))   :: res
 
     integer(i64) :: i
+    integer      :: code
 
     res = string
-    do i = 1_i64, len(string, kind=i64)
-      if ( (string(i:i) >= "a") .and. (string(i:i) <= "z") ) res(i:i) = achar(iachar(string(i:i)) - 32)
+    do i = 1_i64, len(string, kind=i64)                        ! ifx calls its runtime library to compare the characters
+      code = iachar(string(i:i))
+      if ( (code >= iachar("a")) .and. (code <= iachar("z")) ) res(i:i) = achar(code - 32)
     end do
   end function to_upper_chars
 
@@ -71,10 +73,12 @@ module io_strings
     character(len=len(string))   :: res
 
     integer(i64) :: i
+    integer      :: code
 
     res = string
     do i = 1_i64, len(string, kind=i64)
-      if ( (string(i:i) >= "A") .and. (string(i:i) <= "Z") ) res(i:i) = achar(iachar(string(i:i)) + 32)
+      code = iachar(string(i:i))
+      if ( (code >= iachar("A")) .and. (code <= iachar("Z")) ) res(i:i) = achar(code + 32)
     end do
   end function to_lower_chars
 
