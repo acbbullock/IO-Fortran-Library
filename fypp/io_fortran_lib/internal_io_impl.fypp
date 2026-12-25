@@ -6,10 +6,13 @@ submodule (io_fortran_lib) io_internal
   !! This submodule provides module procedure implementations for the **public interfaces** `String`, `str`, and
   !! `cast`.
   !---------------------------------------------------------------------------------------------------------------------
-  use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_is_finite, ieee_is_negative
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_is_finite, ieee_is_negative, ieee_value, ieee_quiet_nan, &
+                                           ieee_positive_inf, ieee_negative_inf
   implicit none (type, external)
 
   integer, parameter :: MAX_F_DECIMALS = 200 ! Most decimals to request from an `f` edit descriptor
+
+  integer, parameter :: READ_DONE = 0, READ_LATER = 1, READ_ALONE = 2 ! What quick_real did with a number
 
   interface real_text
 #ifdef IOFL_HAS_R128
@@ -31,6 +34,13 @@ submodule (io_fortran_lib) io_internal
 #endif
     module procedure overflowed_r64, overflowed_r32
   end interface overflowed
+
+  interface quick_real
+#ifdef IOFL_HAS_R128
+    module procedure quick_real_r128
+#endif
+    module procedure quick_real_r64, quick_real_r32
+  end interface quick_real
 
   ! Definitions and interfaces ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   character(len=1), parameter :: DIGITS_A(0:15) = ["0","1","2","3","4","5","6","7","8","9","a","b","c","d","e","f"]
@@ -381,89 +391,145 @@ submodule (io_fortran_lib) io_internal
 
 #:endfor
 
-  ! cast_cells ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-#:for k in REAL_KINDS
+  ! read_numbers ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  ! Most short decimals are read without the compiler's runtime library. The other decimals of a chunk of cells are
+  ! read with one `read` from fields of equal width, because each internal `read` costs more than the number it reads.
+  ! What is left, such as a blank cell or one that isn't a number, is read alone, as `cast` reads it.
+#:for k, r in COMPLEX_KINDS + [(k, k) for k in REAL_KINDS]
+#:set is_complex = k.startswith("c")
+#:set width = FIELD_WIDTH[r]
 #:if k in QUAD_KINDS
 #ifdef IOFL_HAS_R128
 #:endif
-  module procedure cast_cells_${k}$
-    !-------------------------------------------------------------------------------------------------------------------
-    !! Checks each cell as `cast` does, then reads the valid cells of a chunk with one list-directed `read`, separated
-    !! by the locale's value separator. A valid cell is one number with no separators or blanks, so the `read` gives
-    !! the same values as reading each cell alone. If it fails anyway, the chunk is read again a cell at a time.
-    !-------------------------------------------------------------------------------------------------------------------
-    integer, parameter :: CHUNK = 256
+  module procedure read_numbers_${k}$
+    integer, parameter :: CHUNK = 256, WIDTH = ${width}$
 
-    character(len=:), allocatable :: buffer
-    character(len=1)              :: fmt_, separator
-    character(len=5)              :: decimal
-    real(${k}$)                     :: values(CHUNK)
-    integer                       :: which(CHUNK), lefts(CHUNK), rights(CHUNK)
-    integer                       :: status, first, last, i, j, l, r, m, length, pos
+    character(len=WIDTH*CHUNK) :: fields
+    character(len=1)           :: fmt_, mark
+    character(len=5)           :: decimal
+    real(${r}$)                  :: numbers(CHUNK)
+    integer                    :: rows(CHUNK), cols(CHUNK)
+#:if is_complex
+    logical                    :: imaginary(CHUNK)
+    real(${r}$)                  :: re_part, im_part
+    integer                    :: re_l, re_r, im_l, im_r, im_done
+#:endif
+    integer                    :: status, row, col, i, j, n, done
+    integer(i64)               :: k, l, r
+    logical                    :: all_read
+
+    bad = 0; n = 0
+    k = int(skip, i64)*int(ncols, i64)
 
     call cast_args(REAL_FMTS, "e", fmt, locale, fmt_, decimal, status)
 
-    if ( (status /= 0) .or. (fmt_ == "z") ) then
-      call cast(cells, into, locale=locale, fmt=fmt, stat=cell_stat); return
-    end if
+    mark = POINT
+    if ( decimal == "COMMA" ) mark = COMMA
 
-    separator = COMMA
-    if ( decimal == "COMMA" ) separator = SEMICOLON
+    do row = 1, nrows
+      do col = 1, ncols
+        k = k + 1_i64
+        l = cells%first(k); r = cells%final(k)
+        done = READ_ALONE
 
-    into = 0e0_${k}$; cell_stat = READ_ERR
-    allocate( character(len=32*CHUNK) :: buffer )
+        if ( (l > 0_i64) .and. (fmt_ /= "z") ) then
+#:if is_complex
+          call split_complex(text(l:r), decimal, fmt_, im, re_l, re_r, im_l, im_r, status)
 
-    do first = 1, size(cells), CHUNK
-      last = min(first + CHUNK - 1, size(cells))
-      m = 0; length = 0
+          if ( status == 0 ) then
+            call quick_real(text(l+re_l-1:l+re_r-1), mark, fields(n*WIDTH+1:(n+1)*WIDTH), re_part, done)
 
-      do i = first, last
-        if ( .not. allocated(cells(i)%buf) ) cycle
+            if ( done == READ_LATER ) then
+              n = n + 1; rows(n) = row; cols(n) = col; imaginary(n) = .false.
+            end if
 
-        call trimmed_bounds(cells(i)%buf(:cells(i)%n), l, r)
-        if ( .not. is_real_text(cells(i)%buf(l:r), decimal) ) cycle
+            if ( done /= READ_ALONE ) then
+              call quick_real(text(l+im_l-1:l+im_r-1), mark, fields(n*WIDTH+1:(n+1)*WIDTH), im_part, im_done)
 
-        m = m + 1; which(m) = i; lefts(m) = l; rights(m) = r
-        length = length + r - l + 2
-      end do
+              if ( im_done == READ_LATER ) then
+                n = n + 1; rows(n) = row; cols(n) = col; imaginary(n) = .true.
+              else if ( im_done == READ_ALONE ) then
+                if ( done == READ_LATER ) n = n - 1
+                done = READ_ALONE
+              end if
+            end if
 
-      if ( m == 0 ) cycle
+            if ( done /= READ_ALONE ) into(row,col) = cmplx(re_part, im_part, kind=${r}$)
+          end if
+#:else
+          call quick_real(text(l:r), mark, fields(n*WIDTH+1:(n+1)*WIDTH), into(row,col), done)
 
-      if ( len(buffer) < length ) then
-        deallocate(buffer); allocate( character(len=length) :: buffer )
-      end if
+          if ( done == READ_LATER ) then
+            n = n + 1; rows(n) = row; cols(n) = col
+          end if
+#:endif
+        end if
 
-      pos = 0
+        if ( done == READ_ALONE ) then
+          call read_alone_${k}$(text, cells, row + skip, col, decimal, fmt_, ${"im, " if is_complex else ""}$into(row,col), bad)
+        end if
 
-      do j = 1, m
-        l = lefts(j); r = rights(j)
-        buffer(pos+1:pos+r-l+1) = cells(which(j))%buf(l:r)
-        pos = pos + r - l + 2
-        buffer(pos:pos) = separator
-      end do
+        if ( n == 0 ) cycle
+        if ( (n < CHUNK${"-1" if is_complex else ""}$) .and. ((row < nrows) .or. (col < ncols)) ) cycle
 
-      read(unit=buffer(:pos-1), fmt=*, decimal=decimal, iostat=status) values(:m)
+        read(unit=fields(:n*WIDTH), fmt="(*(f${width}$.0))", iostat=status) numbers(:n)
 
-      if ( status == 0 ) then
-        do j = 1, m
-          i = which(j)
-          if ( overflowed(values(j), cells(i)%buf(lefts(j):rights(j))) ) cycle      ! Already set to zero and READ_ERR
-          into(i) = values(j); cell_stat(i) = 0
+        all_read = (status == 0)
+        if ( all_read ) all_read = all(ieee_is_finite(numbers(:n)))
+
+        do i = 1, n
+          j = cols(i)
+
+          if ( .not. all_read ) then   ! One of them is too large for the kind
+            call read_alone_${k}$(text, cells, rows(i) + skip, j, decimal, fmt_, ${"im, " if is_complex else ""}$into(rows(i),j), bad)
+#:if is_complex
+          else if ( imaginary(i) ) then
+            into(rows(i),j) = cmplx(real(into(rows(i),j), kind=${r}$), numbers(i), kind=${r}$)
+          else
+            into(rows(i),j) = cmplx(numbers(i), aimag(into(rows(i),j)), kind=${r}$)
+#:else
+          else
+            into(rows(i),j) = numbers(i)
+#:endif
+          end if
         end do
-      else
-        do j = 1, m
-          i = which(j)
-          call parse_real_${k}$(cells(i)%buf(:cells(i)%n), decimal, fmt_, into(i), cell_stat(i))
-        end do
-      end if
+
+        n = 0
+      end do
     end do
-  end procedure cast_cells_${k}$
+  end procedure read_numbers_${k}$
 #:if k in QUAD_KINDS
 #endif
 #:endif
 
 #:endfor
-  ! Number formatting, shared by `String`, `str` and `cast` ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+#:for k in INT_KINDS
+  module procedure read_numbers_${k}$
+    type(String) :: cell
+    integer      :: status, row, col
+    integer(i64) :: k
+
+    bad = 0
+    k = int(skip, i64)*int(ncols, i64)
+
+    do row = 1, nrows
+      do col = 1, ncols
+        k = k + 1_i64
+
+        if ( cells%first(k) > 0_i64 ) then
+          call parse_int_${k}$(text(cells%first(k):cells%final(k)), fmt, into(row,col), status)
+        else
+          call get_cell(text, cells, row + skip, col, cell)
+          call parse_int_${k}$(cell%buf(:cell%n), fmt, into(row,col), status)
+        end if
+
+        if ( status /= 0 ) call note_bad(row + skip, col, bad)
+      end do
+    end do
+  end procedure read_numbers_${k}$
+
+#:endfor
   pure function int_fmt_of(fmt) result(fmt_)
     character(len=*), intent(in), optional :: fmt
     character(len=1)                       :: fmt_
@@ -898,6 +964,9 @@ submodule (io_fortran_lib) io_internal
     integer(i64),     intent(out) :: value
     integer,          intent(out) :: status
 
+    integer(i64), parameter :: ROOM = -(10_i64**17)           ! Another digit fits in 64 bits after a value above this
+    integer(i64), parameter :: LOWEST = -huge(1_i64) - 1_i64
+
     integer(i64) :: smallest
     integer      :: i, l, r, digit
     logical      :: negative
@@ -936,12 +1005,18 @@ submodule (io_fortran_lib) io_internal
         value = 0_i64; return
       end if
 
-      if ( value < (smallest + digit)/10_i64 ) then
-        value = 0_i64; return
+      if ( value <= ROOM ) then
+        if ( value < (LOWEST + digit)/10_i64 ) then
+          value = 0_i64; return
+        end if
       end if
 
       value = 10_i64*value - digit
     end do
+
+    if ( value < smallest ) then
+      value = 0_i64; return
+    end if
 
     if ( .not. negative ) then
       if ( value == smallest ) then
@@ -1031,6 +1106,104 @@ submodule (io_fortran_lib) io_internal
     valid = .true.
   end function is_real_text
 
+  pure subroutine scan_decimal(text, mark, l, r, mark_at, digits, power, negative, valid, exact)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds whether `text` is a decimal number between any blanks: an optional sign, digits with an optional decimal
+    !! `mark`, and an optional exponent after "e" or "d". The number is `text(l:r)`, with its mark at `mark_at` if it
+    !! has one. If it is `exact`, which takes at most 18 digits before any trailing zeros, its size is
+    !! `digits*10**power`.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)  :: text
+    character(len=1), intent(in)  :: mark
+    integer,          intent(out) :: l, r, mark_at, power
+    integer(i64),     intent(out) :: digits
+    logical,          intent(out) :: negative, valid, exact
+
+    integer(i64), parameter :: ROOM = 10_i64**17                         ! Another digit fits after a value below this
+    integer,      parameter :: MINUS = iachar("-"), PLUS = iachar("+")
+
+    integer :: i, code, digit, digit_count, exponent
+    logical :: exponent_negative
+
+    valid = .false.; exact = .true.; negative = .false.
+    digits = 0_i64; power = 0; mark_at = 0; digit_count = 0
+
+    call trimmed_bounds(text, l, r)
+    if ( l > r ) return
+
+    i = l; code = iachar(text(i:i))
+
+    if ( (code == MINUS) .or. (code == PLUS) ) then
+      negative = (code == MINUS); i = i + 1
+    end if
+
+    do while ( i <= r )
+      digit = digit_value(text(i:i), 10)
+
+      if ( digit < 0 ) then
+        if ( (mark_at > 0) .or. (iachar(text(i:i)) /= iachar(mark)) ) exit
+        mark_at = i; i = i + 1; cycle
+      end if
+
+      if ( digits < ROOM ) then
+        digits = 10_i64*digits + digit
+        if ( mark_at > 0 ) power = power - 1
+      else if ( digit /= 0 ) then
+        exact = .false.
+      else if ( mark_at == 0 ) then
+        power = power + 1
+      end if
+
+      digit_count = digit_count + 1; i = i + 1
+    end do
+
+    if ( digit_count == 0 ) return
+
+    if ( i > r ) then
+      valid = .true.; return
+    end if
+
+    select case ( iachar(text(i:i)) )
+      case ( iachar("e"), iachar("E"), iachar("d"), iachar("D") ); i = i + 1
+      case default; return
+    end select
+
+    if ( i > r ) return
+
+    exponent = 0; exponent_negative = .false.; code = iachar(text(i:i))
+
+    if ( (code == MINUS) .or. (code == PLUS) ) then
+      exponent_negative = (code == MINUS); i = i + 1
+      if ( i > r ) return
+    end if
+
+    do while ( i <= r )
+      digit = digit_value(text(i:i), 10)
+      if ( digit < 0 ) return
+      if ( exponent < 100000 ) exponent = 10*exponent + digit
+      i = i + 1
+    end do
+
+    if ( exponent_negative ) exponent = -exponent
+    power = power + exponent
+    valid = .true.
+  end subroutine scan_decimal
+
+  pure subroutine note_bad(row, col, bad)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Keeps in `bad` the location that comes first in array element order.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer, intent(in)    :: row, col
+    integer, intent(inout) :: bad(2)
+
+    if ( bad(2) /= 0 ) then
+      if ( col > bad(2) ) return
+      if ( (col == bad(2)) .and. (row >= bad(1)) ) return
+    end if
+
+    bad = [row, col]
+  end subroutine note_bad
+
   pure subroutine split_complex(text, decimal, fmt, im, re_l, re_r, im_l, im_r, status)
     !-------------------------------------------------------------------------------------------------------------------
     !! Finds the real and imaginary parts of `text`, either "(re,im)" or "(re;im)" by locale, or "re+imj" with `im` as
@@ -1108,9 +1281,12 @@ submodule (io_fortran_lib) io_internal
     integer,          intent(out) :: status
 
 #:if k != "r128"
-    integer(${SAME_SIZE_INT[k]}$) :: number
+    integer(${SAME_SIZE_INT[k]}$)      :: number
 #:endif
-    integer :: l, r
+#:set width = FIELD_WIDTH[k]
+    character(len=${width}$) :: field
+    character(len=1)  :: mark
+    integer           :: l, r, done
 
     value = 0e0_${k}$
 
@@ -1134,10 +1310,28 @@ submodule (io_fortran_lib) io_internal
 #:endif
     end if
 
+    mark = POINT
+    if ( decimal == "COMMA" ) mark = COMMA
+
+    call quick_real(text, mark, field, value, done)
+
+    if ( done == READ_DONE ) then
+      status = 0; return
+    end if
+
+    if ( done == READ_LATER ) then
+      read(unit=field, fmt="(f${width}$.0)", iostat=status) value
+
+      if ( status == 0 ) then
+        if ( ieee_is_finite(value) ) return
+      end if
+    end if
+
+    ! Whatever is left, such as an exponent of several digits, which gfortran accepts only in list-directed input
     call trimmed_bounds(text, l, r)
 
     if ( .not. is_real_text(text(l:r), decimal) ) then
-      status = READ_ERR; return
+      value = 0e0_${k}$; status = READ_ERR; return
     end if
 
     read(unit=text(l:r), fmt=*, decimal=decimal, iostat=status) value
@@ -1204,6 +1398,153 @@ submodule (io_fortran_lib) io_internal
     call parse_real_${r}$(text(im_l:im_r), decimal, fmt, im_part, status)
     if ( status == 0 ) value = cmplx(re_part, im_part, kind=${r}$)
   end subroutine parse_complex_${k}$
+#:if k in QUAD_KINDS
+#endif
+#:endif
+
+#:endfor
+
+#:for k in REAL_KINDS
+#:if k in QUAD_KINDS
+#ifdef IOFL_HAS_R128
+#:endif
+  pure subroutine quick_real_${k}$(text, mark, field, value, done)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Reads `text` if that takes no more than one rounding. Digits and a power of ten that are both exact in a real
+    !! kind give the correctly rounded value with one multiplication or division (Clinger, 1990). Another decimal
+    !! number that fits is copied to `field`, with a point as its decimal mark, to be read later. Anything else has to
+    !! be read alone.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)    :: text
+    character(len=1), intent(in)    :: mark
+    character(len=*), intent(inout) :: field
+    real(${k}$),        intent(out)   :: value
+    integer,          intent(out)   :: done
+
+#:set w = "r64" if k == "r32" else k
+    integer                 :: i
+    integer(i64), parameter :: MOST_DIGITS = 2_i64**53
+    real(${w}$),    parameter :: POWERS(0:22) = [(10e0_${w}$**i, i = 0, 22)]
+#:if k == "r32"
+    integer(i64), parameter :: LOST_BITS = 2_i64**29 - 1_i64, TIE = 2_i64**28
+#:endif
+
+    real(${w}$)    :: number
+    integer(i64) :: digits
+    integer      :: l, r, mark_at, power
+    logical      :: negative, valid, exact
+
+    value = 0e0_${k}$; done = READ_ALONE
+
+    call scan_decimal(text, mark, l, r, mark_at, digits, power, negative, valid, exact)
+
+    if ( .not. valid ) then
+      if ( (r - l) > 8 ) return
+
+      select case ( lowercase(text(l:r)) )
+        case ( "nan" );                              value = ieee_value(value, ieee_quiet_nan)
+        case ( "inf", "+inf", "infinity", "+infinity" ); value = ieee_value(value, ieee_positive_inf)
+        case ( "-inf", "-infinity" );                value = ieee_value(value, ieee_negative_inf)
+        case default; return
+      end select
+
+      done = READ_DONE; return
+    end if
+
+    if ( exact ) then
+      do while ( digits > MOST_DIGITS )
+        if ( mod(digits, 10_i64) /= 0_i64 ) exit
+        digits = digits/10_i64; power = power + 1
+      end do
+
+      if ( (digits == 0_i64) .or. (power == 0) ) then
+        value = real(digits, ${k}$); done = READ_DONE
+        if ( negative ) value = -value
+        return
+      end if
+
+      if ( (digits <= MOST_DIGITS) .and. (abs(power) <= 22) ) then
+        number = real(digits, ${w}$)
+
+        if ( power < 0 ) then
+          number = number/POWERS(-power)
+        else
+          number = number*POWERS(power)
+        end if
+
+#:if k == "r32"
+
+        ! Rounding again, to real32, is right unless the first rounding gave a number halfway between two of them. It's
+        ! right even then if there was nothing to round: a product below 2**53, or a quotient that multiplies back to
+        ! `digits`, which is exact for 25 bits times a power of ten up to 10**12.
+        exact = (iand(transfer(number, 0_i64), LOST_BITS) /= TIE)
+
+        if ( .not. exact ) then
+          if ( power > 0 ) then
+            exact = (number <= real(MOST_DIGITS, r64))
+          else if ( power >= -12 ) then
+            exact = (number*POWERS(-power) == real(digits, r64))
+          end if
+        end if
+
+        if ( exact ) then
+          value = real(number, r32); done = READ_DONE
+          if ( negative ) value = -value
+          return
+        end if
+#:else
+        value = number; done = READ_DONE
+        if ( negative ) value = -value
+        return
+#:endif
+      end if
+    end if
+
+    if ( r - l + 1 > len(field) ) return
+
+    field = text(l:r)
+    if ( mark_at > 0 ) field(mark_at-l+1:mark_at-l+1) = POINT
+    done = READ_LATER
+  end subroutine quick_real_${k}$
+#:if k in QUAD_KINDS
+#endif
+#:endif
+
+#:endfor
+#:for k, r in COMPLEX_KINDS + [(k, k) for k in REAL_KINDS]
+#:set is_complex = k.startswith("c")
+#:if k in QUAD_KINDS
+#ifdef IOFL_HAS_R128
+#:endif
+  pure subroutine read_alone_${k}$(text, cells, row, col, decimal, fmt, ${"im, " if is_complex else ""}$value, bad)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Reads one cell as `cast` does, except that a blank cell is NaN. If it isn't a number, `bad` takes note of it.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)    :: text
+    type(cell_table), intent(in)    :: cells
+    integer,          intent(in)    :: row, col
+    character(len=*), intent(in)    :: decimal, fmt${", im" if is_complex else ""}$
+    ${"complex(" + r + ")," if is_complex else "real(" + r + "),   "}$     intent(out)   :: value
+    integer,          intent(inout) :: bad(2)
+
+    type(String) :: cell
+    integer      :: l, r, status
+
+    call get_cell(text, cells, row, col, cell)
+    call trimmed_bounds(cell%buf(:cell%n), l, r)
+
+    if ( l > r ) then
+#:if is_complex
+      value = cmplx(ieee_value(0e0_${r}$, ieee_quiet_nan), ieee_value(0e0_${r}$, ieee_quiet_nan), kind=${r}$)
+#:else
+      value = ieee_value(0e0_${r}$, ieee_quiet_nan)
+#:endif
+      return
+    end if
+
+    call parse_${"complex" if is_complex else "real"}$_${k}$(cell%buf(:cell%n), decimal, fmt, ${"im, " if is_complex else ""}$value, status)
+    if ( status /= 0 ) call note_bad(row, col, bad)
+  end subroutine read_alone_${k}$
 #:if k in QUAD_KINDS
 #endif
 #:endif

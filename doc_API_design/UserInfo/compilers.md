@@ -54,6 +54,12 @@ code, so they can affect programs that use it:
   as an internal file, such as `write(text, "(*(es27.16e3))") x`, can
   corrupt memory and crash the program when a later write is shorter than
   an earlier one. Write to a substring, `text(:)`, instead.
+* `ifx` 2025.3 to 2026.3: reading a decimal of 17 or more digits into a
+  `real64` variable gives a number one bit off for about one text in
+  5,000, such as `0.000815535957270680791269`. This also affects
+  `from_file` and `cast`, which leave most long decimals to the compiler.
+  A `real64` number written with 17 or 18 significant digits, as `to_file`
+  does by default, still reads back exactly.
 * `flang` 23: joining text into a `character(len=:), allocatable` variable,
   such as `text = a//b`, in a loop that also has a branch (`if`,
   `select case` or `cycle`) uses stack memory that isn't freed until the

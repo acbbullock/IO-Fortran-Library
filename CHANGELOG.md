@@ -11,6 +11,15 @@ has the same notes, along with the pre-releases.
 
 Work toward 2.4.
 
+### Changed
+
+* `from_file` reads numbers from text files 1.1 to 8 times as fast, and uses about half as much memory or less. `cast`
+  reads short decimals such as `12.34` from text at least 7 times as fast. The library now reads most decimals of up to
+  15 digits itself, and `from_file` reads each number straight from the file's text, without making a `String` for it.
+  The gain is largest for `real32` and for short decimals, and smallest for `real64` with 17 or 18 digits with flang.
+  The numbers are the same as before, except with ifx: a number exactly halfway between two that its kind can hold, such
+  as `2101800000.0` in `real32`, was sometimes one bit off, and most of these are now right (#114).
+
 ## [2.3.2](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.2) - 2026-12-24
 
 A patch release. It fixes crashes with flang when reading, printing or writing a lot of text, so anyone using that
