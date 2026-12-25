@@ -4,7 +4,7 @@ module delimited_cases
   !---------------------------------------------------------------------------------------------------------------------
   use io_fortran_lib, only: String, str, IOFL_LF, IOFL_CR, IOFL_TAB, operator(==), operator(/=), operator(+), &
                             operator(>), operator(>=)
-  use test_support, only: test_suite, STOPS, check, expect_equal, scratch, write_raw, read_raw
+  use test_support, only: test_suite, STOPS, check, expect_equal, failure_count, scratch, write_raw, read_raw
   use test_values, only: reset_random, random_values
   implicit none (type, external)
   private
@@ -51,6 +51,8 @@ contains
     call suite%add("tsv_large_round_trip", tsv_large_round_trip)
     call suite%add("read_many_rows_mixed_cells", read_many_rows_mixed_cells)
     call suite%add("read_long_quoted_cells", read_long_quoted_cells)
+    call suite%add("read_same_with_long_separators", read_same_with_long_separators)
+    call suite%add("read_rows_unlike_the_first", read_rows_unlike_the_first)
     call suite%add("read_tab_in_quotes", read_tab_in_quotes)
     call suite%add("write_file_quotes_text_pairs", write_file_quotes_text_pairs)
     call suite%add("read_file_tsv_default", read_file_tsv_default)
@@ -592,6 +594,86 @@ contains
     end do
     call expect_equal(wrong, 0, "Every quoted cell should hold its text.")
   end subroutine read_long_quoted_cells
+
+  subroutine read_same_with_long_separators()
+    !! Separators of one character have a faster scanner, which must find the same cells as the general one. Every row
+    !! has the same cells, starting with a different one, so each of them is in every column and ends a row once.
+    integer, parameter :: n = 10
+
+    type(String)              :: raw(n), expected(n), one, two
+    type(String), allocatable :: cells(:,:), same(:,:)
+    integer                   :: i, j, k
+
+    raw = [ String("a"), String(""), String('""'), String('"b"'), String('"c,||d"'), String('"e""f"'), String('"g"h'), &
+            String('i"j'), String(' "k"'), String('"l'//IOFL_LF//'%%m"') ]
+    expected = [ String("a"), String(""), String(""), String("b"), String("c,||d"), String('e"f'), String("gh"), &
+                 String('i"j'), String(' "k"'), String("l"//IOFL_LF//"%%m") ]
+
+    call one%empty(); call two%empty()
+    do i = 1, n
+      do j = 1, n
+        k = 1 + mod(i + j - 2, n)
+        call one%push(raw(k)); call two%push(raw(k))
+        if ( j < n ) then
+          call one%push(","); call two%push("||")
+        else if ( i < n ) then
+          call one%push(IOFL_LF); call two%push("%%")
+        end if
+      end do
+    end do
+
+    call write_raw(scratch()//"_one.csv", one%as_str())
+    call write_raw(scratch()//"_two.csv", two%as_str())
+    call one%read_file(scratch()//"_one.csv", cell_array=cells)
+    call two%read_file(scratch()//"_two.csv", cell_array=same, row_separator="%%", column_separator="||")
+    call check(all(shape(cells) == n) .and. all(shape(same) == n), "Both files should have 10 rows of 10 cells.")
+    if ( failure_count() > 0 ) return
+
+    do i = 1, n
+      do j = 1, n
+        k = 1 + mod(i + j - 2, n)
+        call expect_equal(cells(i,j), expected(k)%as_str(), "With separators of one character.")
+        call expect_equal(same(i,j), expected(k)%as_str(), "With longer separators.")
+      end do
+    end do
+  end subroutine read_same_with_long_separators
+
+  subroutine read_rows_unlike_the_first()
+    !! read_file guesses how many cells there are from the text it has read, so the guess is far too low for the first
+    !! file and far too high for the second.
+    integer, parameter :: rows = 6000
+
+    character(len=*), parameter :: long_row = repeat("x", 80)//","//repeat("y", 80)
+
+    type(String)              :: s
+    type(String), allocatable :: cells(:,:)
+    integer                   :: first_long, i, u, wrong
+
+    do first_long = 1, 0, -1
+      open(newunit=u, file=scratch()//".csv", access="stream", form="unformatted", status="replace")
+      do i = 1, rows
+        if ( (i <= rows/2) .eqv. (first_long == 1) ) then
+          write(u) long_row, IOFL_LF
+        else
+          write(u) "1,", IOFL_LF
+        end if
+      end do
+      close(u)
+
+      call s%read_file(scratch()//".csv", cell_array=cells)
+      call check(all(shape(cells) == [rows,2]), "Every row should be read.")
+
+      wrong = 0
+      do i = 1, rows
+        if ( (i <= rows/2) .eqv. (first_long == 1) ) then
+          if ( (cells(i,1) /= long_row(:80)) .or. (cells(i,2) /= long_row(82:)) ) wrong = wrong + 1
+        else
+          if ( (cells(i,1) /= "1") .or. (cells(i,2)%len() /= 0) ) wrong = wrong + 1
+        end if
+      end do
+      call expect_equal(wrong, 0, "Every cell should hold its text.")
+    end do
+  end subroutine read_rows_unlike_the_first
 
   function chromosome(n) result(name)
     !! Returns a chromosome name, chr1 to chr22, chrX or chrY, chosen by `n`.

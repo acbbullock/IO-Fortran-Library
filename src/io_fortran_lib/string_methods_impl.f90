@@ -809,9 +809,9 @@ submodule (io_fortran_lib) io_string_methods
     character(len=*), intent(inout) :: message
 
     type(cell_bounds) :: cell
-    integer(i64)      :: last, pos, start, k
-    integer           :: ncols, row, col
-    logical           :: strip_cr
+    integer(i64)      :: last, pos, start, k, l, r
+    integer           :: ncols, row, col, ends, row_code, col_code
+    logical           :: strip_cr, simple, found
 
     status   = 0
     strip_cr = (row_sep == LF)
@@ -823,20 +823,35 @@ submodule (io_fortran_lib) io_string_methods
       return
     end if
 
+    simple   = (len(row_sep) == 1) .and. (len(col_sep) == 1) .and. (.not. pairs)
+    row_code = iachar(row_sep(1:1)); col_code = iachar(col_sep(1:1))
+
     ncols = 0; row = 1; col = 1; pos = 1_i64; k = 0_i64
 
     do
       start = pos
-      call scan_cell(text, last, pos, row_sep, col_sep, strip_cr, pairs, cell, status)
 
-      if ( status /= 0 ) then
-        message = 'Error reading file "'//file//'". Quote in row '//str(row)//", column "//str(col)// &
-                  " is not closed."
-        return
+      found = .false.
+      if ( simple ) call scan_simple_cell(text, last, pos, row_code, col_code, strip_cr, l, r, ends, found)
+
+      if ( .not. found ) then
+        call scan_cell(text, last, pos, row_sep, col_sep, strip_cr, pairs, cell, status)
+
+        if ( status /= 0 ) then
+          message = 'Error reading file "'//file//'". Quote in row '//str(row)//", column "//str(col)// &
+                    " is not closed."
+          return
+        end if
+
+        l = cell%l; r = cell%r; ends = cell%ends
+
+        if ( cell%escaped .or. (cell%tail_l <= cell%tail_r) ) then
+          l = -start; r = cell%tail_r
+        end if
       end if
 
       if ( (row == 1) .or. (col == 1) ) then   ! After the first row, for the whole row at once
-        call reserve(cells%first, cells%final, k + int(max(ncols, 1), i64), status, message)
+        call reserve(cells%first, cells%final, k + int(max(ncols, 1), i64), real(pos)/real(last), status, message)
 
         if ( status /= 0 ) then
           status = ALLOC_ERR; return
@@ -845,14 +860,10 @@ submodule (io_fortran_lib) io_string_methods
 
       if ( (row == 1) .or. (col <= ncols) ) then
         k = k + 1_i64
-        cells%first(k) = cell%l; cells%final(k) = cell%r
-
-        if ( cell%escaped .or. (cell%tail_l <= cell%tail_r) ) then
-          cells%first(k) = -start; cells%final(k) = cell%tail_r
-        end if
+        cells%first(k) = l; cells%final(k) = r
       end if
 
-      if ( cell%ends == ENDS_COLUMN ) then
+      if ( ends == ENDS_COLUMN ) then
         col = col + 1; cycle
       end if
 
@@ -868,7 +879,7 @@ submodule (io_fortran_lib) io_string_methods
       cells%first(k+1_i64:k+ncols-col) = 1_i64; cells%final(k+1_i64:k+ncols-col) = 0_i64   ! Empty cells
       k = k + (ncols - col)
 
-      if ( cell%ends == ENDS_FILE ) exit
+      if ( ends == ENDS_FILE ) exit
 
       row = row + 1; col = 1
     end do
@@ -897,6 +908,57 @@ submodule (io_fortran_lib) io_string_methods
       end if
     end do
   end function end_of_data
+
+  pure subroutine scan_simple_cell(text, last, pos, row_code, col_code, strip_cr, l, r, ends, found)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Does what `scan_cell` does, but faster, for most cells in a text whose separators are one character each: a cell
+    !! without quotes, or one in quotes with nothing between the closing quote and the separator. For any other cell,
+    !! `found` is false and `pos` stays as it is.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)    :: text
+    integer(i64),     intent(in)    :: last
+    integer(i64),     intent(inout) :: pos
+    integer,          intent(in)    :: row_code, col_code
+    logical,          intent(in)    :: strip_cr
+    integer(i64),     intent(out)   :: l, r
+    integer,          intent(out)   :: ends
+    logical,          intent(out)   :: found
+
+    integer      :: code
+    integer(i64) :: i
+
+    l = pos; r = last; ends = ENDS_FILE; found = .false.; code = row_code
+    if ( pos > last ) return
+
+    i = pos
+    if ( iachar(text(i:i)) == iachar(QQUOTE) ) then
+      do i = pos + 1_i64, last
+        if ( iachar(text(i:i)) == iachar(QQUOTE) ) exit
+      end do
+
+      if ( i > last ) return
+      l = pos + 1_i64; r = i - 1_i64; i = i + 1_i64
+
+      if ( i <= last ) then
+        code = iachar(text(i:i))
+        if ( (code /= col_code) .and. (code /= row_code) ) return
+      end if
+    else
+      do i = pos, last
+        code = iachar(text(i:i))
+        if ( (code == col_code) .or. (code == row_code) ) exit
+      end do
+
+      r = i - 1_i64
+
+      if ( strip_cr .and. (r >= l) .and. ((i > last) .or. (code /= col_code)) ) then
+        if ( text(r:r) == CR ) r = r - 1_i64
+      end if
+    end if
+
+    if ( i <= last ) ends = merge(ENDS_COLUMN, ENDS_ROW, code == col_code)
+    pos = min(i, last) + 1_i64; found = .true.
+  end subroutine scan_simple_cell
 
   pure subroutine scan_cell(text, last, pos, row_sep, col_sep, strip_cr, pairs, cell, status)
     !-------------------------------------------------------------------------------------------------------------------
@@ -990,13 +1052,15 @@ submodule (io_fortran_lib) io_string_methods
     end if
   end subroutine scan_cell
 
-  pure subroutine reserve(first, final, needed, status, message)
+  pure subroutine reserve(first, final, needed, done, status, message)
     !-------------------------------------------------------------------------------------------------------------------
-    !! Makes `first` and `final` hold at least `needed` elements, keeping their contents. They start at 1024 elements
-    !! and at least double when they grow.
+    !! Makes `first` and `final` hold at least `needed` elements, keeping their contents. They start at 1024 elements.
+    !! When they grow, they get room for the whole text if the rest is like the part `done`, from 0 to 1, but at least
+    !! 2 and at most 16 times as many elements as they had. Growing less often touches less new memory.
     !-------------------------------------------------------------------------------------------------------------------
     integer(i64), allocatable, intent(inout) :: first(:), final(:)
     integer(i64),              intent(in)    :: needed
+    real,                      intent(in)    :: done
     integer,                   intent(out)   :: status
     character(len=*),          intent(inout) :: message
 
@@ -1007,7 +1071,8 @@ submodule (io_fortran_lib) io_string_methods
     if ( allocated(first) ) n = size(first, kind=i64)
     if ( needed <= n ) return
 
-    new_size = max(needed, 2_i64*n, 1024_i64)
+    new_size = int(min(1.05*real(needed)/max(done, tiny(done)), 16.0*real(n)), i64)
+    new_size = max(needed, new_size, 2_i64*n, 1024_i64)
 
     allocate( grown(new_size), stat=status, errmsg=message )
     if ( status /= 0 ) return

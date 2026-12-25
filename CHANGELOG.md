@@ -33,6 +33,8 @@ Work toward 2.4.
   which takes about as long as before, and 2 microseconds longer for writing a `.npy` file (#118).
 * Adding an array to a `.npz` archive that already has many is faster: 13 to 20 times for one with about 1,400 arrays.
   The time to write the archive's directory now grows with the number of arrays, not with its square (#119).
+* `read_file` with a cell array is about 1.1 to 1.2 times as fast, and 1.4 to 1.5 times for quoted cells. `from_file`
+  gains a little too, as it finds the numbers in a text file in the same way (#95).
 
 ### Fixed
 
