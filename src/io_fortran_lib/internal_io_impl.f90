@@ -11,6 +11,9 @@ submodule (io_fortran_lib) io_internal
 
   integer, parameter :: MAX_F_DECIMALS = 200 ! Most decimals to request from an `f` edit descriptor
 
+  integer(i64) :: ten_i                                              ! Only the variable of the implied loop below
+  integer(i64), parameter :: TENS(0:18) = [(10_i64**ten_i, ten_i = 0_i64, 18_i64)]
+
   integer, parameter :: READ_DONE = 0, READ_LATER = 1, READ_ALONE = 2 ! What quick_real did with a number
 
   interface real_text
@@ -186,33 +189,6 @@ submodule (io_fortran_lib) io_internal
     into%buf = complex_text(x, decimal_of(locale), real_fmt_of(fmt), decimals, im)
     into%n = len(into%buf, kind=i64)
   end procedure cast_c128_to_string
-
-  module procedure cast_column_c128
-    type(String), allocatable :: re(:), im_part(:)
-    real(r128),    allocatable :: parts(:,:)
-    character(len=5)          :: decimal
-    integer                   :: i
-
-    decimal = decimal_of(locale)
-
-    if ( (real_fmt_of(fmt) /= "e") .or. (size(x) == 0) ) then
-      call cast(x, into, locale, fmt, decimals, im); return
-    end if
-
-    allocate( re(size(x)), im_part(size(x)), parts(size(x),2) )
-
-    do i = 1, size(x)                    ! Copied, as ifx 2025.3 rejects x%re of an intent(in) x as an argument
-      parts(i,1) = real(x(i), kind=r128); parts(i,2) = aimag(x(i))
-    end do
-
-    call cast_column(parts(:,1), re, locale, fmt, decimals)
-    call cast_column(parts(:,2), im_part, locale, fmt, decimals)
-
-    do i = 1, size(x)
-      into(i)%buf = join_complex(re(i)%buf, im_part(i)%buf, ieee_is_negative(x(i)%im), decimal, "e", im)
-      into(i)%n = len(into(i)%buf, kind=i64)
-    end do
-  end procedure cast_column_c128
 #endif
 
   module procedure cast_c64_to_string
@@ -220,64 +196,10 @@ submodule (io_fortran_lib) io_internal
     into%n = len(into%buf, kind=i64)
   end procedure cast_c64_to_string
 
-  module procedure cast_column_c64
-    type(String), allocatable :: re(:), im_part(:)
-    real(r64),    allocatable :: parts(:,:)
-    character(len=5)          :: decimal
-    integer                   :: i
-
-    decimal = decimal_of(locale)
-
-    if ( (real_fmt_of(fmt) /= "e") .or. (size(x) == 0) ) then
-      call cast(x, into, locale, fmt, decimals, im); return
-    end if
-
-    allocate( re(size(x)), im_part(size(x)), parts(size(x),2) )
-
-    do i = 1, size(x)                    ! Copied, as ifx 2025.3 rejects x%re of an intent(in) x as an argument
-      parts(i,1) = real(x(i), kind=r64); parts(i,2) = aimag(x(i))
-    end do
-
-    call cast_column(parts(:,1), re, locale, fmt, decimals)
-    call cast_column(parts(:,2), im_part, locale, fmt, decimals)
-
-    do i = 1, size(x)
-      into(i)%buf = join_complex(re(i)%buf, im_part(i)%buf, ieee_is_negative(x(i)%im), decimal, "e", im)
-      into(i)%n = len(into(i)%buf, kind=i64)
-    end do
-  end procedure cast_column_c64
-
   module procedure cast_c32_to_string
     into%buf = complex_text(x, decimal_of(locale), real_fmt_of(fmt), decimals, im)
     into%n = len(into%buf, kind=i64)
   end procedure cast_c32_to_string
-
-  module procedure cast_column_c32
-    type(String), allocatable :: re(:), im_part(:)
-    real(r32),    allocatable :: parts(:,:)
-    character(len=5)          :: decimal
-    integer                   :: i
-
-    decimal = decimal_of(locale)
-
-    if ( (real_fmt_of(fmt) /= "e") .or. (size(x) == 0) ) then
-      call cast(x, into, locale, fmt, decimals, im); return
-    end if
-
-    allocate( re(size(x)), im_part(size(x)), parts(size(x),2) )
-
-    do i = 1, size(x)                    ! Copied, as ifx 2025.3 rejects x%re of an intent(in) x as an argument
-      parts(i,1) = real(x(i), kind=r32); parts(i,2) = aimag(x(i))
-    end do
-
-    call cast_column(parts(:,1), re, locale, fmt, decimals)
-    call cast_column(parts(:,2), im_part, locale, fmt, decimals)
-
-    do i = 1, size(x)
-      into(i)%buf = join_complex(re(i)%buf, im_part(i)%buf, ieee_is_negative(x(i)%im), decimal, "e", im)
-      into(i)%n = len(into(i)%buf, kind=i64)
-    end do
-  end procedure cast_column_c32
 
 
 #ifdef IOFL_HAS_R128
@@ -285,46 +207,6 @@ submodule (io_fortran_lib) io_internal
     into%buf = real_text(x, decimal_of(locale), real_fmt_of(fmt), decimals)
     into%n = len(into%buf, kind=i64)
   end procedure cast_r128_to_string
-
-  module procedure cast_column_r128
-    integer, parameter :: E_DECIMALS = 35, E_DIGITS = 4, CHUNK = 1024
-
-    character(len=:), allocatable :: chunk_text
-    character(len=32)             :: edit
-    character(len=5)              :: decimal
-    integer                       :: d, w, i, j, n
-
-    decimal = decimal_of(locale)
-
-    if ( (real_fmt_of(fmt) /= "e") .or. (size(x) == 0) ) then
-      call cast(x, into, locale, fmt, decimals); return
-    end if
-
-    d = E_DECIMALS
-    if ( present(decimals) ) d = max(min(decimals, E_DECIMALS), 0)
-
-    w    = d + E_DIGITS + 8
-    edit = "(*"//trim(e_edit(w, d, E_DIGITS))//")"
-
-    allocate( character(len=w*min(size(x), CHUNK)) :: chunk_text )
-
-    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
-    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
-    do j = 0, size(x) - 1, CHUNK                       ! One `write` formats a chunk of numbers, each in a w-wide field
-      n = min(CHUNK, size(x) - j)
-      write(unit=chunk_text(:n*w), fmt=edit, decimal=decimal) x(j+1:j+n)
-
-      do i = 1, n
-        if ( ieee_is_finite(x(j+i)) .and. (x(j+i) /= 0e0_r128) ) then
-          into(j+i)%buf = e_field_text(chunk_text((i-1)*w+1:i*w))
-        else
-          into(j+i)%buf = real_text(x(j+i), decimal, "e", decimals)
-        end if
-
-        into(j+i)%n = len(into(j+i)%buf, kind=i64)
-      end do
-    end do
-  end procedure cast_column_r128
 #endif
 
   module procedure cast_r64_to_string
@@ -332,90 +214,10 @@ submodule (io_fortran_lib) io_internal
     into%n = len(into%buf, kind=i64)
   end procedure cast_r64_to_string
 
-  module procedure cast_column_r64
-    integer, parameter :: E_DECIMALS = 17, E_DIGITS = 3, CHUNK = 1024
-
-    character(len=:), allocatable :: chunk_text
-    character(len=32)             :: edit
-    character(len=5)              :: decimal
-    integer                       :: d, w, i, j, n
-
-    decimal = decimal_of(locale)
-
-    if ( (real_fmt_of(fmt) /= "e") .or. (size(x) == 0) ) then
-      call cast(x, into, locale, fmt, decimals); return
-    end if
-
-    d = E_DECIMALS
-    if ( present(decimals) ) d = max(min(decimals, E_DECIMALS), 0)
-
-    w    = d + E_DIGITS + 8
-    edit = "(*"//trim(e_edit(w, d, E_DIGITS))//")"
-
-    allocate( character(len=w*min(size(x), CHUNK)) :: chunk_text )
-
-    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
-    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
-    do j = 0, size(x) - 1, CHUNK                       ! One `write` formats a chunk of numbers, each in a w-wide field
-      n = min(CHUNK, size(x) - j)
-      write(unit=chunk_text(:n*w), fmt=edit, decimal=decimal) x(j+1:j+n)
-
-      do i = 1, n
-        if ( ieee_is_finite(x(j+i)) .and. (x(j+i) /= 0e0_r64) ) then
-          into(j+i)%buf = e_field_text(chunk_text((i-1)*w+1:i*w))
-        else
-          into(j+i)%buf = real_text(x(j+i), decimal, "e", decimals)
-        end if
-
-        into(j+i)%n = len(into(j+i)%buf, kind=i64)
-      end do
-    end do
-  end procedure cast_column_r64
-
   module procedure cast_r32_to_string
     into%buf = real_text(x, decimal_of(locale), real_fmt_of(fmt), decimals)
     into%n = len(into%buf, kind=i64)
   end procedure cast_r32_to_string
-
-  module procedure cast_column_r32
-    integer, parameter :: E_DECIMALS = 8, E_DIGITS = 2, CHUNK = 1024
-
-    character(len=:), allocatable :: chunk_text
-    character(len=32)             :: edit
-    character(len=5)              :: decimal
-    integer                       :: d, w, i, j, n
-
-    decimal = decimal_of(locale)
-
-    if ( (real_fmt_of(fmt) /= "e") .or. (size(x) == 0) ) then
-      call cast(x, into, locale, fmt, decimals); return
-    end if
-
-    d = E_DECIMALS
-    if ( present(decimals) ) d = max(min(decimals, E_DECIMALS), 0)
-
-    w    = d + E_DIGITS + 8
-    edit = "(*"//trim(e_edit(w, d, E_DIGITS))//")"
-
-    allocate( character(len=w*min(size(x), CHUNK)) :: chunk_text )
-
-    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
-    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
-    do j = 0, size(x) - 1, CHUNK                       ! One `write` formats a chunk of numbers, each in a w-wide field
-      n = min(CHUNK, size(x) - j)
-      write(unit=chunk_text(:n*w), fmt=edit, decimal=decimal) x(j+1:j+n)
-
-      do i = 1, n
-        if ( ieee_is_finite(x(j+i)) .and. (x(j+i) /= 0e0_r32) ) then
-          into(j+i)%buf = e_field_text(chunk_text((i-1)*w+1:i*w))
-        else
-          into(j+i)%buf = real_text(x(j+i), decimal, "e", decimals)
-        end if
-
-        into(j+i)%n = len(into(j+i)%buf, kind=i64)
-      end do
-    end do
-  end procedure cast_column_r32
 
 
   module procedure cast_i64_to_string
@@ -719,6 +521,416 @@ submodule (io_fortran_lib) io_internal
     call report_cast(status, substring, stat)
   end procedure cast_char_to_i8
 
+
+  ! format_numbers ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  ! Where one product or quotient leaves no doubt about the digits of a number, they are written without the compiler's
+  ! runtime library. The other numbers are formatted with one `write`, because each internal `write` costs more than the
+  ! number it writes. What is left, such as very large numbers in `fmt="f"`, is formatted alone, as `str` does.
+#ifdef IOFL_HAS_R128
+  module procedure format_numbers_r128
+    integer, parameter :: E_DECIMALS = 35, E_DIGITS = 4, F_DIGITS = 36
+
+    character(len=TEXT_WIDTH*MOST_TEXTS) :: fields
+    character(len=:), allocatable        :: alone, zero
+    character(len=F_DIGITS)              :: first_digits
+    character(len=32)                    :: edit
+    character(len=5)                     :: decimal
+    character(len=1)                     :: mark
+    real(r128)                            :: later(MOST_TEXTS), below
+    integer                              :: which(MOST_TEXTS)
+    integer                              :: d, w, i, j, n, power, first
+    logical                              :: scientific, fixed
+
+    decimal = decimal_of(locale)
+    mark    = POINT
+    if ( decimal == "COMMA" ) mark = COMMA
+
+    if ( fmt == "z" ) then
+      do i = 1, size(x)
+        alone = real_text(x(i), decimal, fmt, decimals)
+        texts(i) = alone; lengths(i) = len(alone)
+      end do
+
+      return
+    end if
+
+    ! With `fmt="f"`, every number has F_DIGITS significant digits unless `decimals` gives it fewer. A number below
+    ! `below` has room for all of the `decimals`.
+    scientific = (fmt == "e")
+    fixed      = (.not. scientific) .and. present(decimals)
+    below      = 0e0_r128
+
+    if ( scientific ) then
+      d = E_DECIMALS
+      if ( present(decimals) ) d = max(min(decimals, E_DECIMALS), 0)
+    else if ( fixed ) then
+      d = max(min(decimals, F_DIGITS + 10), 0)
+      if ( d == max(decimals, 0) ) below = 10e0_r128**(F_DIGITS - 1 - d)
+    else
+      d = F_DIGITS - 1
+    end if
+
+    if ( fixed ) then
+      w    = max(F_DIGITS - 1 - d, 1) + d + 4
+      edit = "(*"//trim(f_edit(w, d))//")"
+    else
+      w    = d + E_DIGITS + 8
+      edit = "(*"//trim(e_edit(w, d, E_DIGITS))//")"
+    end if
+
+    zero = real_text(0e0_r128, decimal, fmt, decimals)
+    n    = 0
+
+    do i = 1, size(x)
+      lengths(i) = 0
+
+      if ( x(i) == 0e0_r128 ) then
+        if ( .not. ieee_is_negative(x(i)) ) then
+          texts(i) = zero; lengths(i) = len(zero)
+        end if
+
+        cycle
+      end if
+
+      if ( .not. ieee_is_finite(x(i)) ) cycle
+      if ( fixed .and. (.not. (abs(x(i)) < below)) ) cycle
+
+      n = n + 1; later(n) = x(i); which(n) = i
+    end do
+
+    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
+    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
+    if ( n > 0 ) write(unit=fields(:n*w), fmt=edit, decimal=decimal) later(:n)
+
+    do j = 1, n
+      i = which(j)
+
+      associate ( field => fields((j-1)*w+1:j*w) )
+        first = 1
+
+        do while ( iachar(field(first:first)) == iachar(SPACE) )
+          first = first + 1
+        end do
+
+        if ( scientific .or. fixed ) then
+          lengths(i) = w - first + 1
+          texts(i)(:lengths(i)) = field(first:)
+          if ( scientific ) texts(i)(lengths(i)-E_DIGITS-1:lengths(i)-E_DIGITS-1) = "e"
+        else
+          if ( later(j) < 0e0_r128 ) first = first + 1
+          first_digits(1:1) = field(first:first)
+          first_digits(2:)  = field(first+2:first+F_DIGITS)
+
+          power = 0
+          do first = w - E_DIGITS + 1, w
+            power = 10*power + iachar(field(first:first)) - iachar("0")
+          end do
+          if ( field(w-E_DIGITS:w-E_DIGITS) == "-" ) power = -power
+
+          call move_mark(first_digits, power, later(j) < 0e0_r128, mark, texts(i), lengths(i))
+        end if
+      end associate
+    end do
+
+    do i = 1, size(x)                                                          ! The numbers that are formatted alone
+      if ( lengths(i) > 0 ) cycle
+
+      alone = real_text(x(i), decimal, fmt, decimals)
+
+      if ( len(alone) <= TEXT_WIDTH ) then
+        texts(i) = alone; lengths(i) = len(alone)
+      end if
+    end do
+  end procedure format_numbers_r128
+#endif
+
+  module procedure format_numbers_r64
+    integer, parameter :: E_DECIMALS = 17, E_DIGITS = 3, F_DIGITS = 18
+
+    character(len=TEXT_WIDTH*MOST_TEXTS) :: fields
+    character(len=:), allocatable        :: alone, zero
+    character(len=F_DIGITS)              :: first_digits
+    character(len=32)                    :: edit
+    character(len=5)                     :: decimal
+    character(len=1)                     :: mark
+    real(r64)                            :: later(MOST_TEXTS), below
+    integer                              :: which(MOST_TEXTS)
+    integer                              :: d, w, i, j, n, power, first
+    integer(i64)                         :: digits
+    logical                              :: certain
+    logical                              :: scientific, fixed
+
+    decimal = decimal_of(locale)
+    mark    = POINT
+    if ( decimal == "COMMA" ) mark = COMMA
+
+    if ( fmt == "z" ) then
+      do i = 1, size(x)
+        call int_field(int(transfer(x(i), 0_i64), i64), int(bit_size(0_i64)), "z", &
+                       texts(i), lengths(i))
+      end do
+
+      return
+    end if
+
+    ! With `fmt="f"`, every number has F_DIGITS significant digits unless `decimals` gives it fewer. A number below
+    ! `below` has room for all of the `decimals`.
+    scientific = (fmt == "e")
+    fixed      = (.not. scientific) .and. present(decimals)
+    below      = 0e0_r64
+
+    if ( scientific ) then
+      d = E_DECIMALS
+      if ( present(decimals) ) d = max(min(decimals, E_DECIMALS), 0)
+    else if ( fixed ) then
+      d = max(min(decimals, F_DIGITS + 10), 0)
+      if ( d == max(decimals, 0) ) below = 10e0_r64**(F_DIGITS - 1 - d)
+    else
+      d = F_DIGITS - 1
+    end if
+
+    if ( fixed ) then
+      w    = max(F_DIGITS - 1 - d, 1) + d + 4
+      edit = "(*"//trim(f_edit(w, d))//")"
+    else
+      w    = d + E_DIGITS + 8
+      edit = "(*"//trim(e_edit(w, d, E_DIGITS))//")"
+    end if
+
+    zero = real_text(0e0_r64, decimal, fmt, decimals)
+    n    = 0
+
+    do i = 1, size(x)
+      lengths(i) = 0
+
+      if ( x(i) == 0e0_r64 ) then
+        if ( .not. ieee_is_negative(x(i)) ) then
+          texts(i) = zero; lengths(i) = len(zero)
+        end if
+
+        cycle
+      end if
+
+      if ( .not. ieee_is_finite(x(i)) ) cycle
+      if ( fixed .and. (.not. (abs(x(i)) < below)) ) cycle
+
+      if ( fixed ) then
+        call scaled_digits(real(abs(x(i)), r64), d, digits, certain)
+        if ( (digits == 0_i64) .and. (x(i) < 0e0_r64) ) certain = .false.             ! Compilers differ on "-0.00"
+
+        if ( certain ) then
+          call place_mark(digits, d, x(i) < 0e0_r64, mark, texts(i), lengths(i)); cycle
+        end if
+      else
+        call first_digits_of(real(abs(x(i)), r64), d + 1, digits, power, certain)
+
+        if ( certain ) then
+          if ( scientific ) then
+            call e_field(digits, d, power, E_DIGITS, x(i) < 0e0_r64, mark, texts(i), lengths(i))
+          else
+            call put_digits(digits, first_digits)
+            call move_mark(first_digits, power, x(i) < 0e0_r64, mark, texts(i), lengths(i))
+          end if
+
+          cycle
+        end if
+      end if
+
+      n = n + 1; later(n) = x(i); which(n) = i
+    end do
+
+    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
+    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
+    if ( n > 0 ) write(unit=fields(:n*w), fmt=edit, decimal=decimal) later(:n)
+
+    do j = 1, n
+      i = which(j)
+
+      associate ( field => fields((j-1)*w+1:j*w) )
+        first = 1
+
+        do while ( iachar(field(first:first)) == iachar(SPACE) )
+          first = first + 1
+        end do
+
+        if ( scientific .or. fixed ) then
+          lengths(i) = w - first + 1
+          texts(i)(:lengths(i)) = field(first:)
+          if ( scientific ) texts(i)(lengths(i)-E_DIGITS-1:lengths(i)-E_DIGITS-1) = "e"
+        else
+          if ( later(j) < 0e0_r64 ) first = first + 1
+          first_digits(1:1) = field(first:first)
+          first_digits(2:)  = field(first+2:first+F_DIGITS)
+
+          power = 0
+          do first = w - E_DIGITS + 1, w
+            power = 10*power + iachar(field(first:first)) - iachar("0")
+          end do
+          if ( field(w-E_DIGITS:w-E_DIGITS) == "-" ) power = -power
+
+          call move_mark(first_digits, power, later(j) < 0e0_r64, mark, texts(i), lengths(i))
+        end if
+      end associate
+    end do
+
+    do i = 1, size(x)                                                          ! The numbers that are formatted alone
+      if ( lengths(i) > 0 ) cycle
+
+      alone = real_text(x(i), decimal, fmt, decimals)
+
+      if ( len(alone) <= TEXT_WIDTH ) then
+        texts(i) = alone; lengths(i) = len(alone)
+      end if
+    end do
+  end procedure format_numbers_r64
+
+  module procedure format_numbers_r32
+    integer, parameter :: E_DECIMALS = 8, E_DIGITS = 2, F_DIGITS = 9
+
+    character(len=TEXT_WIDTH*MOST_TEXTS) :: fields
+    character(len=:), allocatable        :: alone, zero
+    character(len=F_DIGITS)              :: first_digits
+    character(len=32)                    :: edit
+    character(len=5)                     :: decimal
+    character(len=1)                     :: mark
+    real(r32)                            :: later(MOST_TEXTS), below
+    integer                              :: which(MOST_TEXTS)
+    integer                              :: d, w, i, j, n, power, first
+    integer(i64)                         :: digits
+    logical                              :: certain
+    logical                              :: scientific, fixed
+
+    decimal = decimal_of(locale)
+    mark    = POINT
+    if ( decimal == "COMMA" ) mark = COMMA
+
+    if ( fmt == "z" ) then
+      do i = 1, size(x)
+        call int_field(int(transfer(x(i), 0_i32), i64), int(bit_size(0_i32)), "z", &
+                       texts(i), lengths(i))
+      end do
+
+      return
+    end if
+
+    ! With `fmt="f"`, every number has F_DIGITS significant digits unless `decimals` gives it fewer. A number below
+    ! `below` has room for all of the `decimals`.
+    scientific = (fmt == "e")
+    fixed      = (.not. scientific) .and. present(decimals)
+    below      = 0e0_r32
+
+    if ( scientific ) then
+      d = E_DECIMALS
+      if ( present(decimals) ) d = max(min(decimals, E_DECIMALS), 0)
+    else if ( fixed ) then
+      d = max(min(decimals, F_DIGITS + 10), 0)
+      if ( d == max(decimals, 0) ) below = 10e0_r32**(F_DIGITS - 1 - d)
+    else
+      d = F_DIGITS - 1
+    end if
+
+    if ( fixed ) then
+      w    = max(F_DIGITS - 1 - d, 1) + d + 4
+      edit = "(*"//trim(f_edit(w, d))//")"
+    else
+      w    = d + E_DIGITS + 8
+      edit = "(*"//trim(e_edit(w, d, E_DIGITS))//")"
+    end if
+
+    zero = real_text(0e0_r32, decimal, fmt, decimals)
+    n    = 0
+
+    do i = 1, size(x)
+      lengths(i) = 0
+
+      if ( x(i) == 0e0_r32 ) then
+        if ( .not. ieee_is_negative(x(i)) ) then
+          texts(i) = zero; lengths(i) = len(zero)
+        end if
+
+        cycle
+      end if
+
+      if ( .not. ieee_is_finite(x(i)) ) cycle
+      if ( fixed .and. (.not. (abs(x(i)) < below)) ) cycle
+
+      if ( fixed ) then
+        call scaled_digits(real(abs(x(i)), r64), d, digits, certain)
+        if ( (digits == 0_i64) .and. (x(i) < 0e0_r32) ) certain = .false.             ! Compilers differ on "-0.00"
+
+        if ( certain ) then
+          call place_mark(digits, d, x(i) < 0e0_r32, mark, texts(i), lengths(i)); cycle
+        end if
+      else
+        call first_digits_of(real(abs(x(i)), r64), d + 1, digits, power, certain)
+
+        if ( certain ) then
+          if ( scientific ) then
+            call e_field(digits, d, power, E_DIGITS, x(i) < 0e0_r32, mark, texts(i), lengths(i))
+          else
+            call put_digits(digits, first_digits)
+            call move_mark(first_digits, power, x(i) < 0e0_r32, mark, texts(i), lengths(i))
+          end if
+
+          cycle
+        end if
+      end if
+
+      n = n + 1; later(n) = x(i); which(n) = i
+    end do
+
+    ! Internal writes in this file are to substrings. Fortran 2023 reallocates an internal file that is a whole
+    ! allocatable variable to the length written, and ifx 2026.3 corrupts the heap when it does (#107).
+    if ( n > 0 ) write(unit=fields(:n*w), fmt=edit, decimal=decimal) later(:n)
+
+    do j = 1, n
+      i = which(j)
+
+      associate ( field => fields((j-1)*w+1:j*w) )
+        first = 1
+
+        do while ( iachar(field(first:first)) == iachar(SPACE) )
+          first = first + 1
+        end do
+
+        if ( scientific .or. fixed ) then
+          lengths(i) = w - first + 1
+          texts(i)(:lengths(i)) = field(first:)
+          if ( scientific ) texts(i)(lengths(i)-E_DIGITS-1:lengths(i)-E_DIGITS-1) = "e"
+        else
+          if ( later(j) < 0e0_r32 ) first = first + 1
+          first_digits(1:1) = field(first:first)
+          first_digits(2:)  = field(first+2:first+F_DIGITS)
+
+          power = 0
+          do first = w - E_DIGITS + 1, w
+            power = 10*power + iachar(field(first:first)) - iachar("0")
+          end do
+          if ( field(w-E_DIGITS:w-E_DIGITS) == "-" ) power = -power
+
+          call move_mark(first_digits, power, later(j) < 0e0_r32, mark, texts(i), lengths(i))
+        end if
+      end associate
+    end do
+
+    do i = 1, size(x)                                                          ! The numbers that are formatted alone
+      if ( lengths(i) > 0 ) cycle
+
+      alone = real_text(x(i), decimal, fmt, decimals)
+
+      if ( len(alone) <= TEXT_WIDTH ) then
+        texts(i) = alone; lengths(i) = len(alone)
+      end if
+    end do
+  end procedure format_numbers_r32
+
+  module procedure format_numbers_i64
+    integer :: i
+
+    do i = 1, size(x)
+      call int_field(x(i), bits, fmt, texts(i), lengths(i))
+    end do
+  end procedure format_numbers_i64
 
   ! read_numbers ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   ! Most short decimals are read without the compiler's runtime library. The other decimals of a chunk of cells are
@@ -1269,18 +1481,32 @@ submodule (io_fortran_lib) io_internal
   end function int_fmt_of
 
   pure function int_text(x, bits, fmt) result(text)
-    !-------------------------------------------------------------------------------------------------------------------
-    !! Returns the text of an integer of `bits` bits. A negative number in `fmt="z"` is its full bit pattern, and digits
-    !! are found from a negative number in `fmt="i"`, since the most negative integer has no positive counterpart.
-    !-------------------------------------------------------------------------------------------------------------------
     integer(i64),     intent(in)  :: x
     integer,          intent(in)  :: bits
     character(len=*), intent(in)  :: fmt
     character(len=:), allocatable :: text
 
     character(len=20) :: buffer
-    integer(i64)      :: num
-    integer           :: i, digit, width
+    integer           :: first
+
+    call int_digits(x, bits, fmt, buffer, first)
+    text = buffer(first:)
+  end function int_text
+
+  pure subroutine int_digits(x, bits, fmt, buffer, first)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Gives the text of an integer of `bits` bits as `buffer(first:)`. A negative number in `fmt="z"` is its full bit
+    !! pattern, and digits are found from a negative number in `fmt="i"`, since the most negative integer has no
+    !! positive counterpart.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer(i64),      intent(in)    :: x
+    integer,           intent(in)    :: bits
+    character(len=*),  intent(in)    :: fmt
+    character(len=20), intent(inout) :: buffer
+    integer,           intent(out)   :: first
+
+    integer(i64) :: num, next
+    integer      :: i, digit, width
 
     i = len(buffer)
 
@@ -1289,8 +1515,9 @@ submodule (io_fortran_lib) io_internal
       if ( x > 0_i64 ) num = -x
 
       do
-        buffer(i:i) = achar(iachar("0") - int(mod(num, 10_i64)))
-        num = num/10_i64
+        next = num/10_i64
+        buffer(i:i) = achar(iachar("0") + int(10_i64*next - num))
+        num = next
         if ( num == 0_i64 ) exit
         i = i - 1
       end do
@@ -1312,8 +1539,8 @@ submodule (io_fortran_lib) io_internal
       i = i - 2; buffer(i:i+1) = "0x"
     end if
 
-    text = buffer(i:)
-  end function int_text
+    first = i
+  end subroutine int_digits
 
   pure function decimal_of(locale) result(decimal)
     character(len=*), intent(in), optional :: locale
@@ -1385,6 +1612,219 @@ submodule (io_fortran_lib) io_internal
     text = field(verify(field, SPACE):)
     i = index(text, "E"); text(i:i) = "e"
   end function e_field_text
+
+  pure subroutine int_field(x, bits, fmt, text, length)
+    integer(i64),     intent(in)    :: x
+    integer,          intent(in)    :: bits
+    character(len=*), intent(in)    :: fmt
+    character(len=*), intent(inout) :: text
+    integer,          intent(out)   :: length
+
+    character(len=20) :: buffer
+    integer           :: first
+
+    call int_digits(x, bits, fmt, buffer, first)
+    length = len(buffer) - first + 1
+    text(:length) = buffer(first:)
+  end subroutine int_field
+
+  pure subroutine scaled_digits(x, power, digits, certain)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Rounds `x*10**power` to an integer, for a positive `x`. A power of ten up to 10**22 is exact, so the product is
+    !! off by at most half a unit in its last place, and the integer is `certain` unless a tie is that close.
+    !-------------------------------------------------------------------------------------------------------------------
+    real(r64),    intent(in)  :: x
+    integer,      intent(in)  :: power
+    integer(i64), intent(out) :: digits
+    logical,      intent(out) :: certain
+
+    integer              :: i
+    real(r64), parameter :: POWERS(0:22) = [(10e0_r64**i, i = 0, 22)]
+    real(r64)            :: scaled, rest
+
+    digits = 0_i64; certain = .false.
+    if ( abs(power) > 22 ) return
+
+    if ( power < 0 ) then
+      scaled = x/POWERS(-power)
+    else
+      scaled = x*POWERS(power)
+    end if
+
+    if ( .not. (scaled < 1e15_r64) ) return
+
+    digits  = int(scaled, i64)
+    rest    = scaled - real(digits, r64)
+    certain = abs(rest - 0.5_r64) > scaled*epsilon(scaled)
+    if ( rest > 0.5_r64 ) digits = digits + 1_i64
+  end subroutine scaled_digits
+
+  pure subroutine first_digits_of(x, count, digits, power, certain)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds the first `count` significant digits of a positive `x`, rounded, and the `power` of ten of the first one.
+    !-------------------------------------------------------------------------------------------------------------------
+    real(r64),    intent(in)  :: x
+    integer,      intent(in)  :: count
+    integer(i64), intent(out) :: digits
+    integer,      intent(out) :: power
+    logical,      intent(out) :: certain
+
+    logical :: untried
+
+    digits = 0_i64; power = 0; certain = .false.
+    if ( count > 15 ) return
+
+    ! The binary exponent times log10(2), rounded down, is the power or one less
+    power = int(shifta(1292913986_i64*(ibits(transfer(x, 0_i64), 52, 11) - 1023_i64), 32))
+    call scaled_digits(x, count - 1 - power, digits, certain)
+
+    if ( (.not. certain) .and. (digits /= 0_i64) ) return      ! Near a tie, which the next power would round once more
+
+    untried = (digits == 0_i64)                                ! The power of ten or the product was out of range
+
+    if ( untried .or. (digits >= TENS(count)) ) then
+      power = power + 1
+      call scaled_digits(x, count - 1 - power, digits, certain)
+    end if
+
+    certain = certain .and. (digits >= TENS(count-1)) .and. (digits < TENS(count))
+    if ( untried .and. (digits == TENS(count-1)) ) certain = .false.             ! Maybe rounded up from one power less
+  end subroutine first_digits_of
+
+  pure subroutine put_digits(digits, text)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Fills `text` with the last digits of `digits`, with zeros before them if there aren't enough.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer(i64),     intent(in)    :: digits
+    character(len=*), intent(inout) :: text
+
+    integer(i64) :: rest, next
+    integer      :: i
+
+    rest = digits
+
+    do i = len(text), 1, -1
+      next = rest/10_i64
+      text(i:i) = achar(iachar("0") + int(rest - 10_i64*next))
+      rest = next
+    end do
+  end subroutine put_digits
+
+  pure subroutine e_field(digits, d, power, e_digits, negative, mark, text, length)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Gives the text of a number in `fmt="e"` from its `d + 1` significant digits and its power of ten.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer(i64),     intent(in)    :: digits
+    integer,          intent(in)    :: d, power, e_digits
+    logical,          intent(in)    :: negative
+    character(len=1), intent(in)    :: mark
+    character(len=*), intent(inout) :: text
+    integer,          intent(out)   :: length
+
+    integer :: s
+
+    s = 0
+
+    if ( negative ) then
+      s = 1; text(1:1) = "-"
+    end if
+
+    call put_digits(digits, text(s+2:s+d+2))
+    text(s+1:s+1) = text(s+2:s+2); text(s+2:s+2) = mark
+
+    length = s + d + 4 + e_digits
+    text(s+d+3:s+d+4) = "e+"
+    if ( power < 0 ) text(s+d+4:s+d+4) = "-"
+    call put_digits(int(abs(power), i64), text(s+d+5:length))
+  end subroutine e_field
+
+  pure subroutine place_mark(digits, d, negative, mark, text, length)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Gives the text of `digits` with the last `d` of them after the decimal mark, and at least one before it.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer(i64),     intent(in)    :: digits
+    integer,          intent(in)    :: d
+    logical,          intent(in)    :: negative
+    character(len=1), intent(in)    :: mark
+    character(len=*), intent(inout) :: text
+    integer,          intent(out)   :: length
+
+    integer :: s, before
+
+    s = 0
+
+    if ( negative ) then
+      s = 1; text(1:1) = "-"
+    end if
+
+    before = 1
+
+    do while ( before + d <= 15 )
+      if ( digits < TENS(before+d) ) exit
+      before = before + 1
+    end do
+
+    length = s + before + 1 + d
+    call put_digits(digits, text(s+2:length))                                ! The whole number one place to the right
+    text(s+1:s+before) = text(s+2:s+before+1); text(s+before+1:s+before+1) = mark
+  end subroutine place_mark
+
+  pure subroutine move_mark(digits, power, negative, mark, text, length)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Gives the text in `fmt="f"` of a number from all of its significant digits and the power of ten of the first one.
+    !! `length` is zero if it doesn't fit, or has more digits before the mark than there are. It's also zero if the
+    !! number is so close to a power of ten that `real_text`, which rounds a logarithm, may count its digits otherwise.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)    :: digits
+    integer,          intent(in)    :: power
+    logical,          intent(in)    :: negative
+    character(len=1), intent(in)    :: mark
+    character(len=*), intent(inout) :: text
+    integer,          intent(out)   :: length
+
+    integer :: s, n, near, i
+
+    length = 0; n = len(digits)
+
+    near = 12
+    if ( n < 12 ) near = 4
+
+    if ( digits(1:1) == "9" ) then
+      if ( verify(digits(2:near), "9") == 0 ) return
+    else if ( digits(1:1) == "1" ) then
+      if ( verify(digits(2:near), "0") == 0 ) return
+    end if
+
+    s = 0
+    if ( negative ) s = 1
+
+    if ( power >= 0 ) then
+      if ( power > n - 1 ) return
+
+      length = s + n + 1
+      if ( length > len(text) ) then
+        length = 0; return
+      end if
+
+      text(s+1:s+power+1)        = digits(:power+1)
+      text(s+power+2:s+power+2)  = mark
+      text(s+power+3:length)     = digits(power+2:)
+    else
+      length = s + 1 - power + n
+      if ( length > len(text) ) then
+        length = 0; return
+      end if
+
+      do i = s + 1, s + 1 - power
+        text(i:i) = "0"
+      end do
+
+      text(s+2:s+2)          = mark
+      text(s+2-power:length) = digits
+    end if
+
+    if ( negative ) text(1:1) = "-"
+  end subroutine move_mark
 
   pure function digits(n) result(text)
     integer, intent(in)           :: n
@@ -1540,10 +1980,6 @@ submodule (io_fortran_lib) io_internal
     integer           :: d, e, i, n
 
     if ( fmt == "z" ) then
-      if ( (x == 0e0_r64) .and. (.not. ieee_is_negative(x)) ) then
-        text = "0x0"; return
-      end if
-
       call cast(transfer(source=x, mold=1_i64), into=text, fmt="z"); return
     end if
 
@@ -1611,10 +2047,6 @@ submodule (io_fortran_lib) io_internal
     integer           :: d, e, i, n
 
     if ( fmt == "z" ) then
-      if ( (x == 0e0_r32) .and. (.not. ieee_is_negative(x)) ) then
-        text = "0x0"; return
-      end if
-
       call cast(transfer(source=x, mold=1_i32), into=text, fmt="z"); return
     end if
 

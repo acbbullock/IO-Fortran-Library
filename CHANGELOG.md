@@ -19,6 +19,21 @@ Work toward 2.4.
   The gain is largest for `real32` and for short decimals, and smallest for `real64` with 17 or 18 digits with flang.
   The numbers are the same as before, except with ifx: a number exactly halfway between two that its kind can hold, such
   as `2101800000.0` in `real32`, was sometimes one bit off, and most of these are now right (#114).
+* `to_file` writes numbers to text files faster: integers 2 to 4 times, `real32` at least 5 times, `fmt="z"` at least 3
+  times and `real64` with `fmt="f"` at least 2.5 times as fast, or about 20 times with a few `decimals`. `real64` with
+  all of its digits in `fmt="e"`, the default, gains 1.2 to 1.9 times. Besides the array, `to_file` now needs a few MiB
+  of memory for a file of any size, where it needed several times the size of the file. The library now finds up to 15
+  digits of a number itself, and writes the file in blocks, without making a `String` for each number. The files are the
+  same as before, except as listed under Fixed (#115).
+
+### Fixed
+
+* `write_file` wrote stray bytes, or failed with a false memory error, for an array without columns when the separators
+  had different lengths. `to_file` failed in the same way. Both now write an empty file (#115).
+* With ifx and optimization, `str`, `cast` and `to_file` wrote subnormal numbers as `0x0` with `fmt="z"`. They now write
+  their bits, as with the other compilers (#115).
+* With flang, `to_file` and `write_file` returned `stat=0` when the disk was full. They now report the error for text
+  files (#115).
 
 ## [2.3.2](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.2) - 2026-12-24
 

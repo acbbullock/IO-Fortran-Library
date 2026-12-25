@@ -74,6 +74,9 @@ module io_fortran_lib
   integer, parameter :: IOFL_ALLOC_ERR = 3 !! `stat` after a failed allocation
   integer, parameter :: IOFL_ARG_ERR   = 4 !! `stat` after an invalid argument
 
+  integer, parameter :: TEXT_WIDTH = 64  ! Longest text of a number from format_numbers
+  integer, parameter :: MOST_TEXTS = 512 ! Most numbers to give format_numbers at once
+
   integer, parameter :: READ_ERR  = IOFL_READ_ERR  ! Internal names of the error codes
   integer, parameter :: WRITE_ERR = IOFL_WRITE_ERR
   integer, parameter :: ALLOC_ERR = IOFL_ALLOC_ERR
@@ -164,6 +167,19 @@ module io_fortran_lib
     integer(i64), allocatable :: first(:), final(:)
     integer                   :: nrows = 0, ncols = 0
   end type cell_table
+
+  type :: cell_writer
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Private type for writing a text file a cell at a time. The text is collected in `block(:n)` and written when the
+    !! block is full. After an error, `stat` and `errmsg` keep it and nothing more is written.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=:), allocatable :: block, delim
+    integer(i64)                  :: n = 0_i64
+    integer                       :: unit = 0, stat = 0
+    logical                       :: pairs = .false.             ! Text in parentheses is a pair, and is never quoted
+    logical                       :: special(0:255) = .false.              ! Characters that a cell needs quotes for
+    character(len=1024)           :: errmsg = ""
+  end type cell_writer
 
   interface                                                                                ! Submodule io_string_methods
     !-------------------------------------------------------------------------------------------------------------------
@@ -505,6 +521,34 @@ module io_fortran_lib
       integer,          intent(in)    :: row, col
       type(String),     intent(inout) :: cell
     end subroutine get_cell
+
+    recursive module subroutine open_writer(writer, file, delim, pairs, most)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Opens a text file to write cells to, replacing it if it exists. `most` is about how much text there will be.
+      !-----------------------------------------------------------------------------------------------------------------
+      type(cell_writer), intent(out) :: writer
+      character(len=*),  intent(in)  :: file, delim
+      logical,           intent(in)  :: pairs
+      integer(i64),      intent(in)  :: most
+    end subroutine open_writer
+
+    recursive module subroutine write_cell(writer, text, ends_row, check)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Writes a cell and the separator after it. With `check`, a cell is quoted if it has a special character.
+      !-----------------------------------------------------------------------------------------------------------------
+      type(cell_writer), intent(inout) :: writer
+      character(len=*),  intent(in)    :: text
+      logical,           intent(in)    :: ends_row, check
+    end subroutine write_cell
+
+    recursive module subroutine close_writer(writer, stat, errmsg)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Writes what is left, closes the file, and gives the first error there was.
+      !-----------------------------------------------------------------------------------------------------------------
+      type(cell_writer), intent(inout) :: writer
+      integer,           intent(out)   :: stat
+      character(len=*),  intent(inout) :: errmsg
+    end subroutine close_writer
 
     recursive module subroutine write_cells(self, pairs, cell_array, file, row_separator, column_separator, &
                                             append, &
@@ -1481,67 +1525,45 @@ module io_fortran_lib
 
   end interface cast
 
-  interface cast_column                                                                          ! Submodule io_internal
+  interface format_numbers                                                                       ! Submodule io_internal
     !-------------------------------------------------------------------------------------------------------------------
-    !! Private interface for casting a column of numbers into `String` cells, with the same text as `cast`. With
-    !! `fmt="e"`, one internal `write` formats a chunk of numbers, which is much faster than a `write` for each one.
+    !! Private interface for the text of up to `MOST_TEXTS` numbers, which is what `str` gives for each of them. It's
+    !! `texts(i)(:lengths(i))`, or `lengths(i)` is zero if it's too long for that, as only `fmt="f"` can make it.
     !-------------------------------------------------------------------------------------------------------------------
 #ifdef IOFL_HAS_R128
-    recursive module subroutine cast_column_c128(x, into, locale, fmt, decimals, im)
-      complex(r128),    intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-      character(len=*), intent(in)           :: im
-    end subroutine cast_column_c128
+    pure recursive module subroutine format_numbers_r128(x, locale, fmt, decimals, texts, lengths)
+      real(r128),                 intent(in)           :: x(:)
+      character(len=*),          intent(in)           :: locale, fmt
+      integer,                   intent(in), optional :: decimals
+      character(len=TEXT_WIDTH), intent(inout)        :: texts(:)
+      integer,                   intent(out)          :: lengths(:)
+    end subroutine format_numbers_r128
 #endif
 
-    recursive module subroutine cast_column_c64(x, into, locale, fmt, decimals, im)
-      complex(r64),    intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-      character(len=*), intent(in)           :: im
-    end subroutine cast_column_c64
+    pure recursive module subroutine format_numbers_r64(x, locale, fmt, decimals, texts, lengths)
+      real(r64),                 intent(in)           :: x(:)
+      character(len=*),          intent(in)           :: locale, fmt
+      integer,                   intent(in), optional :: decimals
+      character(len=TEXT_WIDTH), intent(inout)        :: texts(:)
+      integer,                   intent(out)          :: lengths(:)
+    end subroutine format_numbers_r64
 
-    recursive module subroutine cast_column_c32(x, into, locale, fmt, decimals, im)
-      complex(r32),    intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-      character(len=*), intent(in)           :: im
-    end subroutine cast_column_c32
+    pure recursive module subroutine format_numbers_r32(x, locale, fmt, decimals, texts, lengths)
+      real(r32),                 intent(in)           :: x(:)
+      character(len=*),          intent(in)           :: locale, fmt
+      integer,                   intent(in), optional :: decimals
+      character(len=TEXT_WIDTH), intent(inout)        :: texts(:)
+      integer,                   intent(out)          :: lengths(:)
+    end subroutine format_numbers_r32
 
-#ifdef IOFL_HAS_R128
-    recursive module subroutine cast_column_r128(x, into, locale, fmt, decimals)
-      real(r128),       intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-    end subroutine cast_column_r128
-#endif
-
-    recursive module subroutine cast_column_r64(x, into, locale, fmt, decimals)
-      real(r64),       intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-    end subroutine cast_column_r64
-
-    recursive module subroutine cast_column_r32(x, into, locale, fmt, decimals)
-      real(r32),       intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-    end subroutine cast_column_r32
-
-  end interface cast_column
+    pure recursive module subroutine format_numbers_i64(x, bits, fmt, texts, lengths)
+      integer(i64),              intent(in)    :: x(:)
+      integer,                   intent(in)    :: bits                          ! Of the integers' own kind
+      character(len=*),          intent(in)    :: fmt
+      character(len=TEXT_WIDTH), intent(inout) :: texts(:)
+      integer,                   intent(out)   :: lengths(:)
+    end subroutine format_numbers_i64
+  end interface format_numbers
 
   interface join                                                                               ! Submodule io_join_split
     !-------------------------------------------------------------------------------------------------------------------
