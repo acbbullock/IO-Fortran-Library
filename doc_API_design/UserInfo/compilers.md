@@ -54,6 +54,13 @@ code, so they can affect programs that use it:
   as an internal file, such as `write(text, "(*(es27.16e3))") x`, can
   corrupt memory and crash the program when a later write is shorter than
   an earlier one. Write to a substring, `text(:)`, instead.
+* `flang` 23: when `open` fails for a file that exists, such as one that the
+  program may not read or write, `flang` deletes the file. The library
+  checks the permissions before it opens a file, so `to_file`, `from_file`,
+  `echo` and the rest leave the file alone. It can't prevent this when
+  `open` fails because the program has too many files open. In your own
+  code, check with `inquire(file=file, read=answer)`, or `write=`, before
+  the `open`.
 * `flang` 23: joining text into a `character(len=:), allocatable` variable,
   such as `text = a//b`, in a loop that also has a branch (`if`,
   `select case` or `cycle`) uses stack memory that isn't freed until the

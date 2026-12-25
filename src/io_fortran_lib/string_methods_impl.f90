@@ -1,3 +1,4 @@
+#include "iofl_config.inc"
 submodule (io_fortran_lib) io_string_methods
   !---------------------------------------------------------------------------------------------------------------------
   !! This submodule provides module procedure implementations for the **type-bound procedures** of type `String`.
@@ -197,7 +198,7 @@ submodule (io_fortran_lib) io_string_methods
       return
     end if
 
-    inquire(file=file, exist=exists, iostat=stat_, iomsg=errmsg_)
+    call find_file(file, "read", exists, stat_, errmsg_)
 
     if ( stat_ /= 0 ) then
       stat_ = READ_ERR
@@ -593,6 +594,31 @@ submodule (io_fortran_lib) io_string_methods
     if ( (stat /= 0) .and. (.not. handled) ) error stop errmsg(:len_trim(errmsg))
   end procedure stop_if_unhandled
 
+  module procedure find_file
+#ifdef IOFL_ASK_BEFORE_OPEN
+    character(len=7) :: allowed
+#endif
+
+    exists = .false.
+    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
+
+#ifdef IOFL_ASK_BEFORE_OPEN
+    if ( (stat /= 0) .or. (.not. exists) ) return
+    allowed = "UNKNOWN"
+
+    select case (action)
+      case ("read");  inquire(file=file, read=allowed, iostat=stat, iomsg=errmsg)
+      case ("write"); inquire(file=file, write=allowed, iostat=stat, iomsg=errmsg)
+      case default;   inquire(file=file, readwrite=allowed, iostat=stat, iomsg=errmsg)
+    end select
+
+    if ( allowed == "NO" ) then
+      stat   = merge(READ_ERR, WRITE_ERR, action == "read")
+      errmsg = 'Error opening file "'//file//'". Permission denied.'
+    end if
+#endif
+  end procedure find_file
+
   module procedure close_quietly
     integer :: ignored
 
@@ -766,7 +792,7 @@ submodule (io_fortran_lib) io_string_methods
       end if
     end do positional_transfers
 
-    inquire(file=file, exist=exists, iostat=stat_, iomsg=errmsg_)
+    call find_file(file, "write", exists, stat_, errmsg_)
 
     if ( stat_ /= 0 ) then
       stat_ = WRITE_ERR

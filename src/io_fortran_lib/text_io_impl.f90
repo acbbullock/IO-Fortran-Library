@@ -59,7 +59,7 @@ submodule (io_fortran_lib) io_text
 
     terminator_ = optval(terminator, LINE_FEED)
 
-    inquire(file=file, exist=exists, iostat=stat_, iomsg=errmsg_)
+    call find_file(file, "write", exists, stat_, errmsg_)
 
     if ( stat_ /= 0 ) then
       stat_ = WRITE_ERR
@@ -161,7 +161,7 @@ submodule (io_fortran_lib) io_text
 
     terminator_ = optval(terminator, LINE_FEED)
 
-    inquire(file=file, exist=exists, iostat=stat_, iomsg=errmsg_)
+    call find_file(file, "write", exists, stat_, errmsg_)
 
     if ( stat_ /= 0 ) then
       stat_ = WRITE_ERR

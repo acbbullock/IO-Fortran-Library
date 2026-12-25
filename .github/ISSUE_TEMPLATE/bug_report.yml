@@ -28,8 +28,8 @@ body:
     id: library-version
     attributes:
       label: Library version
-      description: The tag or commit in your fpm.toml, such as v2.3.2.
-      placeholder: v2.3.2
+      description: The tag or commit in your fpm.toml, such as v2.3.3.
+      placeholder: v2.3.3
     validations:
       required: true
   - type: input

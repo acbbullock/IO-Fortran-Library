@@ -7,6 +7,18 @@ breaking changes first. The
 [releases page](https://github.com/acbbullock/IO-Fortran-Library/releases)
 has the same notes, along with the pre-releases.
 
+## [2.3.3](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.3) - 2026-12-24
+
+A patch release. It stops files from being deleted with flang when they can't be opened, so anyone using that compiler
+should upgrade. Nothing changes with other compilers, and code written for 2.0 to 2.3 works as before.
+
+### Fixed
+
+* With flang, `to_file`, `from_file`, `echo` and the other procedures that open a file deleted it if they weren't
+  allowed to read or write it, as flang 23 does this whenever `open` fails. The library now checks the permissions
+  first, and returns the error without trying. The file is still lost if `open` fails because the program has too many
+  files open (#127).
+
 ## [2.3.2](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.3.2) - 2026-12-24
 
 A patch release. It fixes crashes with flang when reading, printing or writing a lot of text, so anyone using that
