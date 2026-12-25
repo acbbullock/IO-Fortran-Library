@@ -31,9 +31,12 @@ Work toward 2.4.
 * Small files take less time with gfortran and ifx, and so does `echo`: about 1.5 times as fast for a line of text. The
   library opens a file without asking first whether it exists. With flang it asks first whether it may open the file,
   which takes about as long as before, and 2 microseconds longer for writing a `.npy` file (#118).
+* Adding an array to a `.npz` archive that already has many is faster: 13 to 20 times for one with about 1,400 arrays.
+  The time to write the archive's directory now grows with the number of arrays, not with its square (#119).
 
 ### Fixed
 
+* With ifx, replacing an array in a `.npz` archive with about 65,000 arrays ended with a segmentation fault (#119).
 * `from_file` gave a misleading message for a raw binary file that exists but can't be opened, since it went on to read
   from standard input (#118).
 * With flang, `echo` to a full disk returned `stat=0` or ended the program (#128).

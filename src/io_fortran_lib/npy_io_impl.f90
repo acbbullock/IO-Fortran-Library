@@ -5648,6 +5648,7 @@ submodule (io_fortran_lib) io_npy
     character(len=*),             intent(out) :: errmsg
 
     character(len=:), allocatable :: local
+    type(zip_entry),  allocatable :: kept(:)
     integer(i64)                  :: cd_start, finish, gap
     integer                       :: values(8), i, k
     logical                       :: exists, zip64
@@ -5704,7 +5705,12 @@ submodule (io_fortran_lib) io_npy
         if ( entries(i)%offset > entries(k)%offset ) entries(i)%offset = entries(i)%offset - gap
       end do
       cd_start = cd_start - gap
-      entries = [ entries(:k-1), entries(k+1:) ]
+
+      allocate( kept(size(entries)-1) )            ! An array constructor would be on the stack with ifx
+      do i = 1, size(kept)
+        kept(i) = entries(merge(i, i+1, i < k))
+      end do
+      call move_alloc(from=kept, to=entries)
     end if
 
     call date_and_time(values=values)
@@ -5748,14 +5754,13 @@ submodule (io_fortran_lib) io_npy
     !! records after it, cuts off anything left beyond them, and closes the archive.
     character(len=*),             intent(in)    :: file
     integer,                      intent(in)    :: file_unit
-    type(zip_entry), allocatable, intent(inout) :: entries(:)
+    type(zip_entry),              intent(in)    :: entries(:)
     type(zip_entry),              intent(inout) :: member
     integer,                      intent(out)   :: stat
     character(len=*),             intent(out)   :: errmsg
 
     character(len=:), allocatable :: buffer, cd, ending
     integer(i64)                  :: table(0:255,0:7), crc, pos, left, n, cd_start, cd_size, count
-    integer                       :: i
 
     table = crc_table()
     crc   = MAX_U32
@@ -5776,16 +5781,9 @@ submodule (io_fortran_lib) io_npy
     if ( stat == 0 ) write(unit=file_unit, pos=member%offset+15_i64, iostat=stat, iomsg=errmsg) le_bytes(member%crc, 4)
 
     if ( stat == 0 ) then
-      entries = [ entries, member ]
-
-      cd = EMPTY_STR
-      do i = 1, size(entries)
-        cd = cd//central_record(entries(i))
-      end do
-
+      call central_directory(entries, member, cd, cd_size)
       cd_start = member%data_offset + member%usize
-      cd_size  = len(cd, kind=i64)
-      count    = size(entries, kind=i64)
+      count    = size(entries, kind=i64) + 1_i64
 
       ending = EMPTY_STR
       if ( (count >= MAX_U16) .or. (cd_size >= MAX_U32) .or. (cd_start >= MAX_U32) ) then
@@ -5799,7 +5797,7 @@ submodule (io_fortran_lib) io_npy
                le_bytes(min(count, MAX_U16), 2)//le_bytes(min(cd_size, MAX_U32), 4)// &
                le_bytes(min(cd_start, MAX_U32), 4)//le_bytes(0_i64, 2)
 
-      write(unit=file_unit, pos=cd_start+1_i64, iostat=stat, iomsg=errmsg) cd//ending
+      write(unit=file_unit, pos=cd_start+1_i64, iostat=stat, iomsg=errmsg) cd(:cd_size), ending
     end if
 
     if ( stat == 0 ) endfile(unit=file_unit, iostat=stat, iomsg=errmsg)      ! Cuts off what a longer array left
@@ -5841,30 +5839,93 @@ submodule (io_fortran_lib) io_npy
     end do
   end subroutine move_bytes
 
-  pure function central_record(entry) result(record)
-    !! Returns the central directory record for `entry`.
-    type(zip_entry), intent(in)   :: entry
-    character(len=:), allocatable :: record
+  pure subroutine central_directory(entries, member, cd, cd_size)
+    !! Sets the first `cd_size` characters of `cd` to the central directory records of `entries` and then `member`.
+    !! Joining the records with `//` instead would copy the directory once for each of them.
+    type(zip_entry),               intent(in)  :: entries(:), member
+    character(len=:), allocatable, intent(out) :: cd
+    integer(i64),                  intent(out) :: cd_size
 
-    character(len=:), allocatable :: extra
-    integer(i64)                  :: version
+    integer(i64), parameter :: MOST = 46_i64 + 28_i64           ! Bytes in a record with a ZIP64 field, without the name
 
-    extra = EMPTY_STR
-    if ( entry%usize  >= MAX_U32 ) extra = extra//le_bytes(entry%usize, 8)
-    if ( entry%csize  >= MAX_U32 ) extra = extra//le_bytes(entry%csize, 8)
-    if ( entry%offset >= MAX_U32 ) extra = extra//le_bytes(entry%offset, 8)
-    if ( len(extra) > 0 ) extra = le_bytes(1_i64, 2)//le_bytes(len(extra, kind=i64), 2)//extra
+    integer(i64) :: room
+    integer      :: i
 
-    version = 20_i64
-    if ( len(extra) > 0 ) version = 45_i64
+    room = MOST + len(member%name, kind=i64)
+    do i = 1, size(entries)
+      room = room + MOST + len(entries(i)%name, kind=i64)
+    end do
 
-    record = ZIP_CENTRAL//le_bytes(45_i64, 2)//le_bytes(version, 2)//le_bytes(entry%flags, 2)// &
-             le_bytes(entry%method, 2)//le_bytes(entry%time, 2)//le_bytes(entry%date, 2)//le_bytes(entry%crc, 4)// &
-             le_bytes(min(entry%csize, MAX_U32), 4)//le_bytes(min(entry%usize, MAX_U32), 4)// &
-             le_bytes(len(entry%name, kind=i64), 2)//le_bytes(len(extra, kind=i64), 2)//le_bytes(0_i64, 2)// &
-             le_bytes(0_i64, 2)//le_bytes(0_i64, 2)//le_bytes(0_i64, 4)//le_bytes(min(entry%offset, MAX_U32), 4)// &
-             entry%name//extra
-  end function central_record
+    allocate( character(len=room) :: cd ); cd_size = 0_i64
+    do i = 1, size(entries)
+      call add_record(entries(i), cd, cd_size)
+    end do
+    call add_record(member, cd, cd_size)
+  end subroutine central_directory
+
+  pure subroutine add_record(entry, buffer, length)
+    !! Puts the central directory record for `entry` after the first `length` characters of `buffer`.
+    type(zip_entry),  intent(in)    :: entry
+    character(len=*), intent(inout) :: buffer
+    integer(i64),     intent(inout) :: length
+
+    integer, parameter :: WIDTHS(16) = [2, 2, 2, 2, 2, 2, 4, 4, 4, 2, 2, 2, 2, 2, 4, 4]
+
+    integer(i64) :: values(16), sizes(3), version, name_len, extra_len
+    integer      :: i
+
+    sizes     = [entry%usize, entry%csize, entry%offset]           ! In the order that a ZIP64 extra field has them
+    name_len  = len(entry%name, kind=i64)
+    extra_len = 8_i64*count(sizes >= MAX_U32)
+    version   = 20_i64
+
+    if ( extra_len > 0_i64 ) then
+      extra_len = extra_len + 4_i64; version = 45_i64
+    end if
+
+    values = [45_i64, version, entry%flags, entry%method, entry%time, entry%date, entry%crc, &
+              min(entry%csize, MAX_U32), min(entry%usize, MAX_U32), name_len, extra_len, 0_i64, 0_i64, 0_i64, 0_i64, &
+              min(entry%offset, MAX_U32)]
+
+    call add_text(ZIP_CENTRAL, buffer, length)
+    do i = 1, size(values)
+      call add_int(values(i), WIDTHS(i), buffer, length)
+    end do
+    call add_text(entry%name, buffer, length)
+
+    if ( extra_len > 0_i64 ) then
+      call add_int(1_i64, 2, buffer, length)
+      call add_int(extra_len-4_i64, 2, buffer, length)
+      do i = 1, size(sizes)
+        if ( sizes(i) >= MAX_U32 ) call add_int(sizes(i), 8, buffer, length)
+      end do
+    end if
+  end subroutine add_record
+
+  pure subroutine add_text(text, buffer, length)
+    !! Puts `text` after the first `length` characters of `buffer`, which has room for it.
+    character(len=*), intent(in)    :: text
+    character(len=*), intent(inout) :: buffer
+    integer(i64),     intent(inout) :: length
+
+    buffer(length+1_i64:length+len(text, kind=i64)) = text
+    length = length + len(text, kind=i64)
+  end subroutine add_text
+
+  pure subroutine add_int(n, width, buffer, length)
+    !! As `add_text`, for the `width` bytes of `le_bytes(n, width)`.
+    integer(i64),     intent(in)    :: n
+    integer,          intent(in)    :: width
+    character(len=*), intent(inout) :: buffer
+    integer(i64),     intent(inout) :: length
+
+    integer :: i
+
+    do i = 1, width
+      buffer(length+i:length+i) = achar(int(ibits(n, 8*(i-1), 8)))
+    end do
+    length = length + width
+  end subroutine add_int
 
   pure function crc_table() result(table)
     !! Returns the tables for computing the CRC-32 that ZIP uses eight bytes at a time ("slicing by 8"). Column 0 is
