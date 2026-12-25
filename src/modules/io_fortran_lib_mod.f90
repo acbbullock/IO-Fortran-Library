@@ -574,6 +574,21 @@ module io_fortran_lib
       logical,          intent(in) :: handled
     end subroutine stop_if_unhandled
 
+    recursive module subroutine open_file(file, purpose, unit, stat, errmsg)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Opens a file as a stream of bytes. `purpose` is one of
+      !!
+      !! * `"read"`, for a file that exists
+      !! * `"replace"`, to write a new file in place of any old one
+      !! * `"append"`, to write at the end of a file, or to a new one
+      !! * `"update"`, to read and write a file that exists
+      !! * `"create"`, to read and write a file that doesn't exist yet
+      !-----------------------------------------------------------------------------------------------------------------
+      character(len=*), intent(in)    :: file, purpose
+      integer,          intent(out)   :: unit, stat
+      character(len=*), intent(inout) :: errmsg
+    end subroutine open_file
+
     module subroutine close_quietly(unit)
       !-----------------------------------------------------------------------------------------------------------------
       !! Closes a file while handling another error, which is the one to report.

@@ -62,12 +62,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -150,12 +146,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -238,12 +230,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -326,12 +314,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -414,12 +398,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -502,12 +482,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -590,12 +566,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -678,12 +650,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -766,12 +734,8 @@ submodule (io_fortran_lib) io_npy
                      stat, errmsg)
       if ( stat /= 0 ) return
     else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", action="write", access="stream", &
-            iostat=stat, iomsg=errmsg )
-
-      if ( stat /= 0 ) then
-        stat = WRITE_ERR; return
-      end if
+      call open_file(file, "replace", file_unit, stat, errmsg)
+      if ( stat /= 0 ) return
     end if
 
     write(unit=file_unit, iostat=stat, iomsg=errmsg) header
@@ -5222,27 +5186,12 @@ submodule (io_fortran_lib) io_npy
     character(len=:), allocatable :: header
     integer                       :: header_len, i
     integer(i64)                  :: start
-    logical                       :: exists
 
     allocate( shp(0) ); descr = EMPTY_STR; fortran_order = .false.; file_unit = input_unit
     where = 'file "'//file//'"'; data_end = 0_i64; start = 1_i64
 
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( (stat == 0) .and. (.not. exists) ) then
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    else if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    open( newunit=file_unit, file=file, status="old", form="unformatted", action="read", access="stream", &
-          position="rewind", iostat=stat, iomsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     inquire(unit=file_unit, size=data_end, iostat=stat, iomsg=errmsg)
     if ( stat /= 0 ) stat = READ_ERR
@@ -5435,7 +5384,6 @@ submodule (io_fortran_lib) io_npy
     integer,          pointer     :: stat_
     integer(i64)                  :: cd_start
     integer                       :: file_unit, i
-    logical                       :: exists
 
     character(len=1024), target :: dummy_msg
     integer,             target :: dummy_stat
@@ -5455,26 +5403,18 @@ submodule (io_fortran_lib) io_npy
     stat_=0; errmsg_=EMPTY_STR
     allocate( names(0) )
 
-    inquire(file=file, exist=exists, iostat=stat_, iomsg=errmsg_)
+    call open_file(file, "read", file_unit, stat_, errmsg_)
 
-    if ( (stat_ == 0) .and. (.not. exists) ) then
-      stat_   = READ_ERR
-      errmsg_ = 'Error reading file "'//file//'". No such file exists.'
-    else if ( stat_ == 0 ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", action="read", access="stream", &
-            iostat=stat_, iomsg=errmsg_ )
+    if ( stat_ == 0 ) then
+      call read_zip_directory(file, file_unit, entries, cd_start, stat_, errmsg_)
+      call close_quietly(file_unit)
+    end if
 
-      if ( stat_ == 0 ) then
-        call read_zip_directory(file, file_unit, entries, cd_start, stat_, errmsg_)
-        call close_quietly(file_unit)
-      end if
-
-      if ( stat_ == 0 ) then
-        deallocate( names ); allocate( names(size(entries)) )
-        do i = 1, size(entries)
-          names(i)%buf = array_name(entries(i)%name); names(i)%n = len(names(i)%buf, kind=i64)
-        end do
-      end if
+    if ( stat_ == 0 ) then
+      deallocate( names ); allocate( names(size(entries)) )
+      do i = 1, size(entries)
+        names(i)%buf = array_name(entries(i)%name); names(i)%n = len(names(i)%buf, kind=i64)
+      end do
     end if
 
     if ( stat_ /= 0 ) stat_ = READ_ERR
@@ -5716,19 +5656,12 @@ submodule (io_fortran_lib) io_npy
 
     inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
 
-    if ( stat == 0 ) then
-      if ( exists ) then
-        open( newunit=file_unit, file=file, status="old", form="unformatted", action="readwrite", access="stream", &
-              iostat=stat, iomsg=errmsg )
-      else
-        open( newunit=file_unit, file=file, status="new", form="unformatted", action="readwrite", access="stream", &
-              iostat=stat, iomsg=errmsg )
-      end if
-    end if
-
     if ( stat /= 0 ) then
       stat = WRITE_ERR; return
     end if
+
+    call open_file(file, merge("update", "create", exists), file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     cd_start = 0_i64
     if ( exists ) then

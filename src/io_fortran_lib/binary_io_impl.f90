@@ -12,31 +12,10 @@ submodule (io_fortran_lib) io_binary
   ! Writing Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #ifdef IOFL_HAS_R128
   module procedure to_binary_c128
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -93,31 +72,10 @@ submodule (io_fortran_lib) io_binary
 #endif
 
   module procedure to_binary_c64
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -173,31 +131,10 @@ submodule (io_fortran_lib) io_binary
   end procedure to_binary_c64
 
   module procedure to_binary_c32
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -255,31 +192,10 @@ submodule (io_fortran_lib) io_binary
 
 #ifdef IOFL_HAS_R128
   module procedure to_binary_r128
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -336,31 +252,10 @@ submodule (io_fortran_lib) io_binary
 #endif
 
   module procedure to_binary_r64
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -416,31 +311,10 @@ submodule (io_fortran_lib) io_binary
   end procedure to_binary_r64
 
   module procedure to_binary_r32
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -497,31 +371,10 @@ submodule (io_fortran_lib) io_binary
 
 
   module procedure to_binary_i64
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -577,31 +430,10 @@ submodule (io_fortran_lib) io_binary
   end procedure to_binary_i64
 
   module procedure to_binary_i32
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -657,31 +489,10 @@ submodule (io_fortran_lib) io_binary
   end procedure to_binary_i32
 
   module procedure to_binary_i16
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -737,31 +548,10 @@ submodule (io_fortran_lib) io_binary
   end procedure to_binary_i16
 
   module procedure to_binary_i8
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    else
-      open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-            action="write", access="stream", iostat=stat, iomsg=errmsg )
-    end if
-
-    if ( stat /= 0 ) then
-      stat = WRITE_ERR; return
-    end if
+    call open_file(file, "replace", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     if ( is_contiguous(x) ) then                   ! One block, as gfortran moves elements one at a time in select rank
       select rank(x)
@@ -820,28 +610,10 @@ submodule (io_fortran_lib) io_binary
   ! Reading Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #ifdef IOFL_HAS_R128
   module procedure from_binary_c128
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -896,7 +668,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -934,28 +708,10 @@ submodule (io_fortran_lib) io_binary
 #endif
 
   module procedure from_binary_c64
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1010,7 +766,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -1047,28 +805,10 @@ submodule (io_fortran_lib) io_binary
   end procedure from_binary_c64
 
   module procedure from_binary_c32
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1123,7 +863,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -1162,28 +904,10 @@ submodule (io_fortran_lib) io_binary
 
 #ifdef IOFL_HAS_R128
   module procedure from_binary_r128
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1238,7 +962,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -1276,28 +1002,10 @@ submodule (io_fortran_lib) io_binary
 #endif
 
   module procedure from_binary_r64
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1352,7 +1060,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -1389,28 +1099,10 @@ submodule (io_fortran_lib) io_binary
   end procedure from_binary_r64
 
   module procedure from_binary_r32
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1465,7 +1157,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -1503,28 +1197,10 @@ submodule (io_fortran_lib) io_binary
 
 
   module procedure from_binary_i64
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1579,7 +1255,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -1616,28 +1294,10 @@ submodule (io_fortran_lib) io_binary
   end procedure from_binary_i64
 
   module procedure from_binary_i32
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1692,7 +1352,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -1729,28 +1391,10 @@ submodule (io_fortran_lib) io_binary
   end procedure from_binary_i32
 
   module procedure from_binary_i16
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1805,7 +1449,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
@@ -1842,28 +1488,10 @@ submodule (io_fortran_lib) io_binary
   end procedure from_binary_i16
 
   module procedure from_binary_i8
-    logical :: exists
     integer :: file_unit
 
-    exists    = .false.
-    file_unit = 0
-
-    inquire(file=file, exist=exists, iostat=stat, iomsg=errmsg)
-
-    if ( stat /= 0 ) then
-      stat = READ_ERR; return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat, iomsg=errmsg )
-    else
-      stat   = READ_ERR
-      errmsg = 'Error reading file "'//file//'". No such file exists.'
-      return
-    end if
+    call open_file(file, "read", file_unit, stat, errmsg)
+    if ( stat /= 0 ) return
 
     select rank(into)
       rank(1)
@@ -1918,7 +1546,9 @@ submodule (io_fortran_lib) io_binary
     end select
 
     if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+      stat = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
     end if
 
     select rank(into)
