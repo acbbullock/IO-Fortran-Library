@@ -7,18 +7,24 @@ breaking changes first. The
 [releases page](https://github.com/acbbullock/IO-Fortran-Library/releases)
 has the same notes, along with the pre-releases.
 
-## Unreleased
+## [2.4.0](https://github.com/acbbullock/IO-Fortran-Library/releases/tag/v2.4.0) - 2026-12-24
 
-Work toward 2.4.
+A performance release. The library now turns most numbers into text, and text into numbers, with its own code. Writing a
+CSV file is 6 to 7 times as fast as in 2.3, and reading one is up to twice as fast. Both need less memory. This
+release also fixes writes to a full disk that lost data without an error, and several crashes with ifx and flang. The
+interface is unchanged, so code written for 2.0 to 2.3 works as before, and files and numbers are the same except as
+listed below. The
+[benchmarks page](https://acbbullock.github.io/IO-Fortran-Library/doc/page/Examples/benchmark.html) has the numbers.
 
 ### Changed
 
 * `from_file` reads numbers from text files 1.1 to 8 times as fast, and uses about half as much memory or less. `cast`
   reads short decimals such as `12.34` from text at least 7 times as fast. The library now reads most decimals of up to
   15 digits itself, and `from_file` reads each number straight from the file's text, without making a `String` for it.
-  The gain is largest for `real32` and for short decimals, and smallest for `real64` with 17 or 18 digits with flang.
-  The numbers are the same as before, except with ifx: a number exactly halfway between two that its kind can hold, such
-  as `2101800000.0` in `real32`, was sometimes one bit off, and most of these are now right (#114).
+  The gain is largest for `real32` and for short decimals, and smallest for `real64` with 17 or 18 digits with flang,
+  where `cast` can take up to 10% longer. The numbers are the same as before, except with ifx: a number exactly halfway
+  between two that its kind can hold, such as `2101800000.0` in `real32`, was sometimes one bit off, and most of these
+  are now right (#114).
 * `to_file` writes numbers to text files faster: integers 2 to 4 times, and `real32`, `real64` and complex numbers of
   those kinds 4 to 14 times, or about 20 times with `fmt="f"` and a few `decimals`. Besides the array, it now needs a
   few MiB of memory for a file of any size, where it needed several times the size of the file. It writes the file in
@@ -28,13 +34,16 @@ Work toward 2.4.
   the digits itself, with integer arithmetic. The text is the same as before (#116).
 * The `String` methods `replace`, `trim` and `to_upper` are faster: 1.4 to 4 times, 1.8 to 3.6 times and 1.3 to 12 times
   as fast, depending on the compiler. `to_lower` and `replace_inplace` gain in the same way (#117).
-* Small files take less time with gfortran and ifx, and so does `echo`: about 1.5 times as fast for a line of text. The
-  library opens a file without asking first whether it exists. With flang it asks first whether it may open the file,
-  which takes about as long as before, and 2 microseconds longer for writing a `.npy` file (#118).
+* Small files take less time with ifx, and so does `echo`: about 1.6 times as fast for a line of text. The library opens
+  a file without asking first whether it exists. With gfortran, small binary files and `echo` take about as long as
+  before, since the check for a full disk uses up the time saved. With flang, the library asks first whether it may open
+  the file, which takes about as long as before, and 2 microseconds longer for writing a `.npy` file (#118, #128).
 * Adding an array to a `.npz` archive that already has many is faster: 13 to 20 times for one with about 1,400 arrays.
   The time to write the archive's directory now grows with the number of arrays, not with its square (#119).
-* `read_file` with a cell array is about 1.1 to 1.2 times as fast, and 1.4 to 1.5 times for quoted cells. `from_file`
-  gains a little too, as it finds the numbers in a text file in the same way (#95).
+* `read_file` with a cell array is usually 1.1 to 1.3 times as fast, and 1.4 to 1.5 times for quoted cells. With
+  gfortran and ifx, a large file of long cells without quotes can take as long as before, or up to 10% longer, as most
+  of that time goes on getting memory for the cells. `from_file` gains a little too, as it finds the numbers in a text
+  file in the same way (#95).
 
 ### Fixed
 
