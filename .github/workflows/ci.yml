@@ -29,7 +29,7 @@ jobs:
           - { compiler: intel, version: "2025.3", fpm: ifx, flags: "-stand f18 -O2" }
           - { compiler: intel, version: "2026.1", fpm: ifx, flags: "-stand f18 -O2" }
           - { compiler: intel, version: "2026.1", fpm: ifx, label: "runtime checks",
-              flags: "-stand f18 -check all -check nouninit -O0 -g -traceback -assume byterecl" }
+              flags: "-stand f18 -check all -O0 -g -traceback -assume byterecl" }
           # setup-fortran has no ifx after 2026.1, so these come from Intel's apt repository. The Fortran package has no
           # icx, which fpm pairs with ifx, so gcc compiles the tests' C file, which is empty on Linux.
           - { compiler: intel, version: "2026.2", fpm: ifx, apt: true, flags: "-stand f18 -O2", cc: gcc }
@@ -235,8 +235,11 @@ jobs:
         run: fpm test --compiler gfortran --flag "-std=f2018 -g -fcheck=all -fbacktrace"
       - name: Address and undefined behavior sanitizers
         # Leak checks are on: every case runs in a subroutine, so nothing is left allocated at the end of the program.
+        # Undefined behavior ends a case with an error. By default it only prints a message, which the suite doesn't show
+        # for a case that passes.
         env:
           ASAN_OPTIONS: detect_leaks=1:exitcode=99
+          UBSAN_OPTIONS: halt_on_error=1:exitcode=99:print_stacktrace=1
         run: >-
           fpm test --compiler gfortran
           --flag "-std=f2018 -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer"
