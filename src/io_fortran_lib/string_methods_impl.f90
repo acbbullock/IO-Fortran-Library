@@ -2,8 +2,7 @@ submodule (io_fortran_lib) io_string_methods
   !---------------------------------------------------------------------------------------------------------------------
   !! This submodule provides module procedure implementations for the **type-bound procedures** of type `String`.
   !---------------------------------------------------------------------------------------------------------------------
-  use io_strings, only: upper => to_upper, lower => to_lower, starts => starts_with, ends => ends_with, &
-                        find_in => find
+  use io_strings, only: starts => starts_with, ends => ends_with, find_in => find
   implicit none (type, external)
 
   integer, parameter :: ENDS_COLUMN = 1, ENDS_ROW = 2, ENDS_FILE = 3 ! What ended a cell
@@ -254,95 +253,65 @@ submodule (io_fortran_lib) io_string_methods
   end procedure get_cell
 
   module procedure replace_ch_copy
-    if ( self%len64() < 1_i64 ) then
-      new%buf = EMPTY_STR; new%n = len(new%buf, kind=i64)
-    else
-      new%buf = replaced(self%buf(:self%n), match, substring, optval(back, .false.))
-      new%n = len(new%buf, kind=i64)
-    end if
+    call replace_all(self, match, substring, optval(back, .false.), new)
   end procedure replace_ch_copy
 
   module procedure replace_st_copy
-    if ( self%len64() < 1_i64 ) then
-      new%buf = EMPTY_STR; new%n = len(new%buf, kind=i64)
-    else
-      new%buf = replaced(self%buf(:self%n), match%as_str(), substring%as_str(), optval(back, .false.))
-      new%n = len(new%buf, kind=i64)
-    end if
+    call replace_all(self, match%as_str(), substring%as_str(), optval(back, .false.), new)
   end procedure replace_st_copy
 
   module procedure replace_chst_copy
-    if ( self%len64() < 1_i64 ) then
-      new%buf = EMPTY_STR; new%n = len(new%buf, kind=i64)
-    else
-      new%buf = replaced(self%buf(:self%n), match, substring%as_str(), optval(back, .false.))
-      new%n = len(new%buf, kind=i64)
-    end if
+    call replace_all(self, match, substring%as_str(), optval(back, .false.), new)
   end procedure replace_chst_copy
 
   module procedure replace_stch_copy
-    if ( self%len64() < 1_i64 ) then
-      new%buf = EMPTY_STR; new%n = len(new%buf, kind=i64)
-    else
-      new%buf = replaced(self%buf(:self%n), match%as_str(), substring, optval(back, .false.))
-      new%n = len(new%buf, kind=i64)
-    end if
+    call replace_all(self, match%as_str(), substring, optval(back, .false.), new)
   end procedure replace_stch_copy
 
   module procedure replace_ch_inplace
-    if ( self%len64() < 1_i64 ) then
-      self%buf = EMPTY_STR; self%n = len(self%buf, kind=i64)
-    else
-      self%buf = replaced(self%buf(:self%n), match, substring, optval(back, .false.))
-      self%n = len(self%buf, kind=i64)
-    end if
+    type(String) :: new
+
+    call replace_all(self, match, substring, optval(back, .false.), new)
+    call move_alloc(new%buf, self%buf); self%n = new%n
   end procedure replace_ch_inplace
 
   module procedure replace_st_inplace
-    if ( self%len64() < 1_i64 ) then
-      self%buf = EMPTY_STR; self%n = len(self%buf, kind=i64)
-    else
-      self%buf = replaced(self%buf(:self%n), match%as_str(), substring%as_str(), optval(back, .false.))
-      self%n = len(self%buf, kind=i64)
-    end if
+    type(String) :: new
+
+    call replace_all(self, match%as_str(), substring%as_str(), optval(back, .false.), new)
+    call move_alloc(new%buf, self%buf); self%n = new%n
   end procedure replace_st_inplace
 
   module procedure replace_chst_inplace
-    if ( self%len64() < 1_i64 ) then
-      self%buf = EMPTY_STR; self%n = len(self%buf, kind=i64)
-    else
-      self%buf = replaced(self%buf(:self%n), match, substring%as_str(), optval(back, .false.))
-      self%n = len(self%buf, kind=i64)
-    end if
+    type(String) :: new
+
+    call replace_all(self, match, substring%as_str(), optval(back, .false.), new)
+    call move_alloc(new%buf, self%buf); self%n = new%n
   end procedure replace_chst_inplace
 
   module procedure replace_stch_inplace
-    if ( self%len64() < 1_i64 ) then
-      self%buf = EMPTY_STR; self%n = len(self%buf, kind=i64)
-    else
-      self%buf = replaced(self%buf(:self%n), match%as_str(), substring, optval(back, .false.))
-      self%n = len(self%buf, kind=i64)
-    end if
+    type(String) :: new
+
+    call replace_all(self, match%as_str(), substring, optval(back, .false.), new)
+    call move_alloc(new%buf, self%buf); self%n = new%n
   end procedure replace_stch_inplace
 
   module procedure trim_copy
-    if ( self%len64() < 1_i64 ) then
-      new%buf = EMPTY_STR; new%n = len(new%buf, kind=i64)
-    else if ( present(chars) ) then
-      new%buf = without_chars(self%buf(:self%n), chars); new%n = len(new%buf, kind=i64)
-    else
-      new%buf = without_whitespace(self%buf(:self%n)); new%n = len(new%buf, kind=i64)
-    end if
+    integer(i64) :: l, r
+
+    call trimmed_bounds(self, l, r, chars)
+    call copy_text(self, l, r, new)
   end procedure trim_copy
 
   module procedure trim_inplace
-    if ( self%len64() < 1_i64 ) then
-      self%buf = EMPTY_STR; self%n = len(self%buf, kind=i64)
-    else if ( present(chars) ) then
-      self%buf = without_chars(self%buf(:self%n), chars); self%n = len(self%buf, kind=i64)
-    else
-      self%buf = without_whitespace(self%buf(:self%n)); self%n = len(self%buf, kind=i64)
-    end if
+    type(String) :: new
+    integer(i64) :: l, r
+
+    call trimmed_bounds(self, l, r, chars)
+    if ( (l == 1_i64) .and. (r > 0_i64) .and. (r == self%n) ) return                                  ! Nothing to trim
+
+    call copy_text(self, l, r, new)
+    call move_alloc(new%buf, self%buf); self%n = new%n
   end procedure trim_inplace
 
   module procedure starts_with_chars
@@ -382,21 +351,11 @@ submodule (io_fortran_lib) io_string_methods
   end procedure find_string
 
   module procedure to_upper_copy
-    if ( self%len64() < 1_i64 ) then
-      new%buf = EMPTY_STR
-    else
-      new%buf = upper(self%buf(:self%n))
-    end if
-    new%n = len(new%buf, kind=i64)
+    call shift_letters(self, iachar("a"), -32, new)
   end procedure to_upper_copy
 
   module procedure to_lower_copy
-    if ( self%len64() < 1_i64 ) then
-      new%buf = EMPTY_STR
-    else
-      new%buf = lower(self%buf(:self%n))
-    end if
-    new%n = len(new%buf, kind=i64)
+    call shift_letters(self, iachar("A"), 32, new)
   end procedure to_lower_copy
 
   module procedure optval_chars
@@ -1189,106 +1148,192 @@ submodule (io_fortran_lib) io_string_methods
     quoted_text(o+1_i64:o+1_i64) = QQUOTE
   end subroutine write_quoted
 
-  pure function without_whitespace(text) result(trimmed)
-    character(len=*), intent(in)  :: text
-    character(len=:), allocatable :: trimmed
+  pure subroutine shift_letters(old, first, shift, new)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Gives the text of `old` with `shift` added to the codes of 26 letters, of which `first` is the first one. This,
+    !! `replace_all` and `copy_text` write to `new` directly, since ifx and flang put the text of a function result on
+    !! the stack, where a large one doesn't fit.
+    !-------------------------------------------------------------------------------------------------------------------
+    class(String), intent(in)    :: old
+    integer,       intent(in)    :: first, shift
+    type(String),  intent(inout) :: new
 
-    character(len=*), parameter :: WHITESPACE = SPACE//TAB//CR//LF//achar(11)//achar(12)
+    integer(i64) :: i
+    integer      :: code
 
-    trimmed = without_chars(text, WHITESPACE)
-  end function without_whitespace
+    call copy_text(old, 1_i64, old%len64(), new)
 
-  pure function without_chars(text, set) result(trimmed)
-    !! `text` without any of the characters in `set` at either end.
-    character(len=*), intent(in)  :: text, set
-    character(len=:), allocatable :: trimmed
+    do i = 1_i64, new%n
+      code = iachar(new%buf(i:i))
+      if ( (code >= first) .and. (code < first + 26) ) new%buf(i:i) = achar(code + shift)
+    end do
+  end subroutine shift_letters
 
-    integer(i64) :: first
+  pure subroutine copy_text(old, l, r, new)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Gives characters `l` to `r` of `old`, which may be unallocated if `l > r`.
+    !-------------------------------------------------------------------------------------------------------------------
+    class(String), intent(in)    :: old
+    integer(i64),  intent(in)    :: l, r
+    type(String),  intent(inout) :: new
 
-    first = verify(text, set, kind=i64)
+    if ( allocated(new%buf) ) deallocate(new%buf)
 
-    if ( first == 0_i64 ) then
-      trimmed = EMPTY_STR
+    new%n = max(r - l + 1_i64, 0_i64)
+    allocate( character(len=new%n) :: new%buf )
+    if ( new%n > 0_i64 ) new%buf(:) = old%buf(l:r)
+  end subroutine copy_text
+
+  pure subroutine trimmed_bounds(text, l, r, chars)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds the first and last characters of `text` that aren't in `chars`, or aren't whitespace. If there are none,
+    !! `r` is zero.
+    !-------------------------------------------------------------------------------------------------------------------
+    class(String),    intent(in)           :: text
+    integer(i64),     intent(out)          :: l, r
+    character(len=*), intent(in), optional :: chars
+
+    l = 1_i64; r = max(text%len64(), 0_i64)
+    if ( r == 0_i64 ) return
+
+    if ( present(chars) ) then
+      l = verify(text%buf(:r), chars, kind=i64)
+      if ( l > 0_i64 ) r = verify(text%buf(:r), chars, back=.true., kind=i64)
     else
-      trimmed = text(first:verify(text, set, back=.true., kind=i64))
-    end if
-  end function without_chars
+      do while ( l <= r )
+        if ( .not. is_whitespace(iachar(text%buf(l:l))) ) exit
+        l = l + 1_i64
+      end do
 
-  pure function replaced(text, match, substring, back) result(new)
-    !-------------------------------------------------------------------------------------------------------------------
-    !! Returns `text` with non-overlapping occurrences of `match` replaced, in one pass to count them and one to copy.
-    !! Matches are taken from the start of `text`, or from the end with `back`, which matters when they could overlap.
-    !-------------------------------------------------------------------------------------------------------------------
-    character(len=*), intent(in)  :: text, match, substring
-    logical,          intent(in)  :: back
-    character(len=:), allocatable :: new
+      if ( l > r ) l = 0_i64
 
-    integer(i64) :: text_len, match_len, sub_len, matches, i, o
-
-    text_len = len(text, kind=i64); match_len = len(match, kind=i64); sub_len = len(substring, kind=i64)
-
-    if ( (match_len < 1_i64) .or. (match_len > text_len) ) then
-      new = text; return
+      do while ( l > 0_i64 )
+        if ( .not. is_whitespace(iachar(text%buf(r:r))) ) exit
+        r = r - 1_i64
+      end do
     end if
 
-    matches = 0_i64
+    if ( l == 0_i64 ) then
+      l = 1_i64; r = 0_i64
+    end if
+  end subroutine trimmed_bounds
 
-    if ( back ) then
-      i = text_len
+  pure logical function is_whitespace(code)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Whether `code` is a space, a tab, a line feed, a vertical tab, a form feed or a carriage return.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer, intent(in) :: code
+
+    is_whitespace = (code == iachar(SPACE)) .or. ((code >= iachar(TAB)) .and. (code <= iachar(CR)))
+  end function is_whitespace
+
+  pure subroutine replace_all(old, match, substring, back, new)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Gives the text of `old` with non-overlapping occurrences of `match` replaced. Matches are taken from the start,
+    !! or from the end with `back`, which matters when they could overlap.
+    !-------------------------------------------------------------------------------------------------------------------
+    class(String),    intent(in)    :: old
+    character(len=*), intent(in)    :: match, substring
+    logical,          intent(in)    :: back
+    type(String),     intent(inout) :: new
+
+    integer(i64) :: old_len
+
+    old_len = max(old%len64(), 0_i64)
+
+    if ( (len(match) == 0) .or. (len(match, kind=i64) > old_len) ) then
+      call copy_text(old, 1_i64, old_len, new)
+    else if ( back ) then
+      call replace_from_end(old%buf(:old_len), match, substring, new)
+    else
+      call replace_from_start(old%buf(:old_len), match, substring, new)
+    end if
+  end subroutine replace_all
+
+  pure subroutine replace_from_start(text, match, substring, new)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! One pass counts the matches, and one copies the text before each match in one piece. Codes of characters are
+    !! compared first, since ifx calls its runtime library to compare text.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)    :: text, match, substring
+    type(String),     intent(inout) :: new
+
+    integer(i64) :: match_len, sub_len, last, i, o, copied
+    integer      :: code
+
+    match_len = len(match, kind=i64); sub_len = len(substring, kind=i64)
+
+    if ( allocated(new%buf) ) deallocate(new%buf)
+
+    new%n = len(text, kind=i64) + count_of(text, match)*(sub_len - match_len)
+    allocate( character(len=new%n) :: new%buf )
+
+    code = iachar(match(1:1)); last = len(text, kind=i64) - match_len + 1_i64
+    i = 1_i64; o = 0_i64; copied = 0_i64
+
+    do while ( i <= last )
+      if ( iachar(text(i:i)) == code ) then
+        if ( text(i:i+match_len-1_i64) == match ) then
+          new%buf(o+1_i64:o+i-1_i64-copied) = text(copied+1_i64:i-1_i64)
+          o = o + i - 1_i64 - copied
+          new%buf(o+1_i64:o+sub_len) = substring
+          o = o + sub_len; i = i + match_len; copied = i - 1_i64
+          cycle
+        end if
+      end if
+
+      i = i + 1_i64
+    end do
+
+    new%buf(o+1_i64:) = text(copied+1_i64:)
+  end subroutine replace_from_start
+
+  pure subroutine replace_from_end(text, match, substring, new)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! The same from the end of `text`: `text(left:)` has been copied to `new%buf(o:)`.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)    :: text, match, substring
+    type(String),     intent(inout) :: new
+
+    integer(i64) :: match_len, sub_len, matches, i, o, left
+    integer      :: code, pass
+
+    match_len = len(match, kind=i64); sub_len = len(substring, kind=i64)
+    code = iachar(match(match_len:match_len)); matches = 0_i64
+
+    if ( allocated(new%buf) ) deallocate(new%buf)
+
+    do pass = 1, 2
+      if ( pass == 2 ) then
+        new%n = len(text, kind=i64) + matches*(sub_len - match_len)
+        allocate( character(len=new%n) :: new%buf )
+      end if
+
+      i = len(text, kind=i64); left = i + 1_i64; o = new%n + 1_i64
 
       do while ( i >= match_len )
-        if ( text(i-match_len+1_i64:i) == match ) then
-          matches = matches + 1_i64; i = i - match_len
-        else
-          i = i - 1_i64
-        end if
-      end do
-
-      allocate( character(len=text_len+matches*(sub_len-match_len)) :: new )
-
-      i = text_len; o = len(new, kind=i64)
-
-      do while ( i >= 1_i64 )
-        if ( i >= match_len ) then
+        if ( iachar(text(i:i)) == code ) then
           if ( text(i-match_len+1_i64:i) == match ) then
-            if ( sub_len > 0_i64 ) new(o-sub_len+1_i64:o) = substring
-            o = o - sub_len; i = i - match_len
+            if ( pass == 1 ) then
+              matches = matches + 1_i64
+            else
+              new%buf(o-left+i+1_i64:o-1_i64) = text(i+1_i64:left-1_i64)
+              o = o - left + i + 1_i64
+              new%buf(o-sub_len:o-1_i64) = substring
+              o = o - sub_len; left = i - match_len + 1_i64
+            end if
+
+            i = i - match_len
             cycle
           end if
         end if
 
-        new(o:o) = text(i:i)
-        o = o - 1_i64; i = i - 1_i64
+        i = i - 1_i64
       end do
-    else
-      i = 1_i64
+    end do
 
-      do while ( i <= text_len-match_len+1_i64 )
-        if ( text(i:i+match_len-1_i64) == match ) then
-          matches = matches + 1_i64; i = i + match_len
-        else
-          i = i + 1_i64
-        end if
-      end do
-
-      allocate( character(len=text_len+matches*(sub_len-match_len)) :: new )
-
-      i = 1_i64; o = 1_i64
-
-      do while ( i <= text_len )
-        if ( i <= text_len-match_len+1_i64 ) then
-          if ( text(i:i+match_len-1_i64) == match ) then
-            if ( sub_len > 0_i64 ) new(o:o+sub_len-1_i64) = substring
-            o = o + sub_len; i = i + match_len
-            cycle
-          end if
-        end if
-
-        new(o:o) = text(i:i)
-        o = o + 1_i64; i = i + 1_i64
-      end do
-    end if
-  end function replaced
+    new%buf(:o-1_i64) = text(:left-1_i64)
+  end subroutine replace_from_end
 
   pure subroutine append(self, text)
     !-------------------------------------------------------------------------------------------------------------------
@@ -1329,6 +1374,7 @@ submodule (io_fortran_lib) io_string_methods
     integer(i64)                 :: occurrences
 
     integer(i64) :: i, last, match_len
+    integer      :: code
 
     occurrences = 0_i64
     match_len   = len(match, kind=i64)
@@ -1342,9 +1388,10 @@ submodule (io_fortran_lib) io_string_methods
 
     last = len(text, kind=i64) - match_len + 1_i64
     i    = 1_i64
+    code = iachar(match(1:1))
 
     do while ( i <= last )
-      if ( text(i:i) == match(1:1) ) then
+      if ( iachar(text(i:i)) == code ) then
         if ( text(i:i+match_len-1_i64) == match ) then
           occurrences = occurrences + 1_i64
           i = i + match_len

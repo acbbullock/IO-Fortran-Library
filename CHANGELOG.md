@@ -26,6 +26,8 @@ Work toward 2.4.
   (#115, #116).
 * `str`, `String` and `cast` turn `real32` and `real64` numbers into text 3 to 14 times as fast. The library now finds
   the digits itself, with integer arithmetic. The text is the same as before (#116).
+* The `String` methods `replace`, `trim` and `to_upper` are faster: 1.4 to 4 times, 1.8 to 3.6 times and 1.3 to 12 times
+  as fast, depending on the compiler. `to_lower` and `replace_inplace` gain in the same way (#117).
 
 ### Fixed
 
@@ -33,6 +35,9 @@ Work toward 2.4.
   had different lengths. `to_file` failed in the same way. Both now write an empty file (#115).
 * With ifx and optimization, `str`, `cast` and `to_file` wrote subnormal numbers as `0x0` with `fmt="z"`. They now write
   their bits, as with the other compilers (#115).
+* With ifx, the `String` methods `replace`, `trim`, `to_upper` and `to_lower` ended with a segmentation fault for text
+  larger than the stack, usually 8 MiB, unless compiled with `-heap-arrays`. With flang, `to_upper` and `to_lower` did
+  (#117).
 * With flang, `to_file` and `write_file` returned `stat=0` when the disk was full. They now report the error for text
   files (#115).
 
