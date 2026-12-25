@@ -6,6 +6,7 @@ submodule (io_fortran_lib) io_text
   !! This submodule provides module procedure implementations for the **public interface** `echo` and the **private
   !! interfaces** `to_text` and `from_text`.
   !---------------------------------------------------------------------------------------------------------------------
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_negative
   implicit none (type, external)
 
   ! Definitions and interfaces ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -219,191 +220,163 @@ submodule (io_fortran_lib) io_text
     call stop_if_unhandled(stat_, errmsg_, present(stat))
   end procedure echo_string
 
-#:for k, r in COMPLEX_KINDS
+#:for k, r in COMPLEX_KINDS + [(k, k) for k in REAL_KINDS + INT_KINDS]
+#:set is_complex = k.startswith("c")
+#:set is_int = k.startswith("i")
+#:set args = "fmt" if is_int else "locale, fmt, decimals"
 #:if k in QUAD_KINDS
 #ifdef IOFL_HAS_R128
 #:endif
   module procedure to_text_${k}$
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = ${2 if is_complex else 1}$, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+#:if is_int
+    integer(i64)              :: numbers(MOST_TEXTS)
+#:else
+    real(${r}$)                 :: numbers(MOST_TEXTS)
+#:endif
+#:if is_complex
+    character(len=2*TEXT_WIDTH+len(im)+8) :: cell
+    integer                   :: length
+    logical                   :: pair, plus
+#:endif
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, ${".true." if is_complex else ".false."}$, &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, ${"LOCALES(1)" if is_int else "locale"}$, ${"im" if is_complex else "EMPTY_STR"}$)
+#:if is_complex
+    pair  = (len_trim(im) == 0)
+#:endif
 
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals, im)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals, im)
-        end do
-    end select
+    col = 1; written = 0_i64
 
-    call write_cells(text_file, .true., cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+#:if is_complex
+            numbers(2*i-1) = real(x(int(written)+i), kind=${r}$); numbers(2*i) = aimag(x(int(written)+i))
+#:else
+            numbers(i) = ${"int(x(int(written)+i), kind=i64)" if is_int else "x(int(written)+i)"}$
+#:endif
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+#:if is_complex
+            numbers(2*i-1) = real(x(row,j), kind=${r}$); numbers(2*i) = aimag(x(row,j))
+#:else
+            numbers(i) = ${"int(x(row,j), kind=i64)" if is_int else "x(row,j)"}$
+#:endif
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+#:if is_int
+      call format_numbers(numbers(:n), int(bit_size(0_${k}$)), fmt, texts, lengths)
+#:else
+      call format_numbers(numbers(:n*PARTS), locale, fmt, decimals, texts, lengths)
+#:endif
+
+      do i = 1, n
+        ends_row = (col == ncols)
+#:if is_complex
+
+        if ( (lengths(2*i-1) == 0) .or. (lengths(2*i) == 0) ) then
+          call write_cell(writer, str(cmplx(numbers(2*i-1), numbers(2*i), kind=${r}$), ${args}$, im), &
+                          ends_row, check .and. (.not. pair))
+        else
+          associate ( re => texts(2*i-1)(:lengths(2*i-1)), im_part => texts(2*i)(:lengths(2*i)) )
+            if ( pair ) then
+              length = len(re) + len(im_part) + 3
+              cell(1:1) = "("
+              cell(2:len(re)+1) = re
+              cell(len(re)+2:len(re)+2) = merge(SEMICOLON, COMMA, locale == "EU")
+              cell(len(re)+3:length-1) = im_part
+              cell(length:length) = ")"
+            else
+              plus   = (fmt == "z") .or. (.not. ieee_is_negative(numbers(2*i)))
+              length = len(re)
+              cell(:length) = re
+
+              if ( plus ) then
+                length = length + 1; cell(length:length) = "+"
+              end if
+
+              cell(length+1:length+len(im_part)) = im_part
+              length = length + len(im_part)
+              cell(length+1:length+len(im)) = im
+              length = length + len(im)
+            end if
+          end associate
+
+          call write_cell(writer, cell(:length), ends_row, check .and. (.not. pair))
+        end if
+#:else
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+#:if not is_int
+        else
+          call write_cell(writer, str(numbers(i), ${args}$), ends_row, check)
+#:endif
+        end if
+#:endif
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_${k}$
 #:if k in QUAD_KINDS
 #endif
 #:endif
 
 #:endfor
-
-#:for k in REAL_KINDS
-#:if k in QUAD_KINDS
-#ifdef IOFL_HAS_R128
-#:endif
-  module procedure to_text_${k}$
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
-
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
-
-    select rank(x)
-      rank(1); nrows = size(x); ncols = 1
-      rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
-    end select
-
-    if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
-    end if
-
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
-
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals)
-        end do
-    end select
-
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
-  end procedure to_text_${k}$
-#:if k in QUAD_KINDS
-#endif
-#:endif
-
-#:endfor
-
-#:for k in INT_KINDS
-  module procedure to_text_${k}$
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
-
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
-
-    select rank(x)
-      rank(1); nrows = size(x); ncols = 1
-      rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
-    end select
-
-    if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
-    end if
-
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
-
-    select rank(x)
-      rank(1); call cast(x, numerical_data(:,1), fmt)
-      rank(2); call cast(x, numerical_data, fmt)
-    end select
-
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
-  end procedure to_text_${k}$
-
-#:endfor
-
   ! Reading Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #:for k, r in COMPLEX_KINDS + [(k, k) for k in REAL_KINDS + INT_KINDS]
 #:set args = {"c": "locale, fmt, im", "r": "locale, fmt", "i": "fmt"}[k[0]]
@@ -475,4 +448,27 @@ submodule (io_fortran_lib) io_text
 #:endif
 
 #:endfor
+
+  pure function number_needs_check(special, locale, im) result(needed)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds whether the text of a number can have a `special` character in it.
+    !-------------------------------------------------------------------------------------------------------------------
+    logical,          intent(in) :: special(0:255)
+    character(len=*), intent(in) :: locale, im
+    logical                      :: needed
+
+    character(len=*), parameter :: IN_NUMBERS = "0123456789+-abcdefxNInf"
+
+    integer :: i
+
+    needed = special(iachar(merge(COMMA, POINT, locale == "EU")))
+
+    do i = 1, len(IN_NUMBERS)
+      needed = needed .or. special(iachar(IN_NUMBERS(i:i)))
+    end do
+
+    do i = 1, len(im)
+      needed = needed .or. special(iand(ichar(im(i:i)), 255))
+    end do
+  end function number_needs_check
 end submodule io_text

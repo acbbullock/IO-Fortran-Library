@@ -416,6 +416,10 @@ contains
     call s%write_file(cell(1:0,:), file=file//".csv", stat=st, errmsg=msg)
     call expect_equal(st, 0, "An empty array should write an empty file.")
     call expect_equal(s%len(), 0, "The text should be empty.")
+
+    call s%write_file(cell(:,1:0), file=file//".csv", row_separator=IOFL_CR+IOFL_LF, stat=st, errmsg=msg)
+    call expect_equal(st, 0, "An array without columns should write an empty file.")
+    call expect_equal(s%len(), 0, "The text without columns should be empty.")
   end subroutine write_empty_array
 
   subroutine round_trip_all_special_cells()

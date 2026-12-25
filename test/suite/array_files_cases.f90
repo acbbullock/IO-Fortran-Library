@@ -2,7 +2,7 @@ module array_files_cases
   !---------------------------------------------------------------------------------------------------------------------
   !! `to_file` and `from_file` with text files: errors, empty cells, quoting, and round trips.
   !---------------------------------------------------------------------------------------------------------------------
-  use, intrinsic :: iso_fortran_env, only: int8, int64, real32, real64, compiler_version
+  use, intrinsic :: iso_fortran_env, only: int8, int16, int32, int64, real32, real64, compiler_version
   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_is_nan, ieee_positive_inf, ieee_negative_inf
   use io_fortran_lib, only: String, str, cast, to_file, from_file, IOFL_LF, IOFL_CR, IOFL_TAB, IOFL_ARG_ERR, &
                             IOFL_READ_ERR, operator(==), operator(/=), operator(>)
@@ -77,6 +77,12 @@ contains
     call suite%add("to_file_matches_cast", to_file_matches_cast)
     call suite%add("to_file_matches_cast_rank1", to_file_matches_cast_rank1)
     call suite%add("to_file_matches_cast_complex", to_file_matches_cast_complex)
+    call suite%add("to_file_matches_cast_other_formats", to_file_matches_cast_other_formats)
+    call suite%add("to_file_matches_cast_edges", to_file_matches_cast_edges)
+    call suite%add("to_file_matches_cast_integers", to_file_matches_cast_integers)
+    call suite%add("to_file_quotes_numbers", to_file_quotes_numbers)
+    call suite%add("to_file_empty_arrays", to_file_empty_arrays)
+    call suite%add("to_file_larger_than_a_block", to_file_larger_than_a_block)
   end subroutine register_array_files
 
   subroutine from_file_missing()
@@ -1021,8 +1027,8 @@ contains
   end subroutine string_npy_stat
 
   subroutine to_file_matches_cast()
-    !! `to_file` formats `fmt="e"` numbers in chunks of 1024 (#91). The text must match `cast` of each number, across
-    !! chunk boundaries, with special values, in both locales, and with any `decimals`.
+    !! `to_file` formats numbers in chunks (#91, #115). The text must match `cast` of each number, across chunk
+    !! boundaries, with special values, in both locales, and with any `decimals`.
     real(real64), allocatable :: x(:,:)
     integer                   :: i, j
 
@@ -1119,19 +1125,224 @@ contains
     end do
   end subroutine to_file_matches_cast_complex
 
-  subroutine expect_text_of_cast(x, locale, decimals)
+  subroutine to_file_matches_cast_other_formats()
+    !! The same with `fmt="f"`, whose numbers have different lengths, and with `fmt="z"`.
+    real(real64), allocatable :: x(:,:)
+    integer                   :: i, j, d
+
+    allocate( x(700,3) )
+    call random_number(x)
+
+    do j = 1, size(x, dim=2)
+      do i = 1, size(x, dim=1)
+        x(i,j) = (x(i,j) - 0.5_real64)*10.0_real64**(mod(7*i + 13*j, 31) - 12)
+        if ( mod(i, 50) == 0 ) x(i,j) = x(i,j)*10.0_real64**(mod(i, 500) - 250)
+      end do
+    end do
+
+    x(1,1) = ieee_value(x(1,1), ieee_quiet_nan)
+    x(2,1) = ieee_value(x(2,1), ieee_negative_inf)
+    x(3,1) = 0.0_real64
+    x(4,1) = -0.0_real64
+    x(5,1) = -1.0e-9_real64                                                                 ! "-0.00", or "0.00"
+    x(6,1) = huge(1.0_real64)
+    x(7,1) = -tiny(1.0_real64)
+
+    call expect_text_of_cast(x, "US", fmt="f")
+    call expect_text_of_cast(x, "EU", fmt="f")
+
+    do d = -1, 30, 3
+      call expect_text_of_cast(x, "US", d, "f")
+    end do
+
+    call expect_text_of_cast(x, "EU", 2, "f")
+    call expect_text_of_cast(x, "US", fmt="z")
+  end subroutine to_file_matches_cast_other_formats
+
+  subroutine to_file_matches_cast_edges()
+    !! Numbers at powers of ten, next to them, and halfway between two decimals, whose digits are easy to get wrong.
+    real(real64) :: x(41,6)
+    integer      :: i, d
+
+    do i = 1, size(x, dim=1)
+      x(i,1) = 10.0_real64**(i - 26)
+      x(i,2) = nearest(x(i,1), -1.0_real64)
+      x(i,3) = nearest(x(i,1), 1.0_real64)
+      x(i,4) = 7.0_real64*x(i,1)                                           ! 7.e-23 must not be rounded up to 1.e-22
+      x(i,5) = (2*i + 1)/8.0_real64                                        ! Halfway for 0 to 2 decimals
+      x(i,6) = nearest(1000*i + 0.5_real64, -1.0_real64)
+    end do
+
+    call expect_text_of_cast(x, "US", fmt="f")
+
+    do d = 0, 16, 2
+      call expect_text_of_cast(x, "US", d, "e")
+      call expect_text_of_cast(x, "US", d + 1, "e")
+      call expect_text_of_cast(x, "US", d, "f")
+    end do
+  end subroutine to_file_matches_cast_edges
+
+  subroutine to_file_matches_cast_integers()
+    !! Every kind of integer in both formats, with the largest and the most negative ones.
+    integer(int64) :: x(4,3)
+    integer        :: k
+    character(len=1) :: fmts(2) = ["i", "z"]
+
+    x = reshape([0_int64, -1_int64, 1_int64, 10_int64, -10_int64, 99_int64, huge(0_int64), -huge(0_int64), &
+                 -huge(0_int64) - 1_int64, 100_int64, -128_int64, 127_int64], [4,3])
+
+    do k = 1, size(fmts)
+      call expect_integers(fmts(k))
+    end do
+
+  contains
+
+    subroutine expect_integers(fmt)
+      character(len=*), intent(in) :: fmt
+
+      type(String)                  :: cells(4,3)
+      character(len=:), allocatable :: file, expected
+      integer(int32)                :: x32(4,3)
+      integer(int16)                :: x16(4,3)
+      integer(int8)                 :: x8(4,3)
+      integer                       :: i, j
+
+      file = scratch()//".csv"
+
+      call to_file(x, file=file, header=["n"], fmt=fmt)
+      call cast(x, into=cells, fmt=fmt)
+      expected = "n1,n2,n3"//IOFL_LF//text_of(cells)
+      call check(read_raw(file) == expected, "int64 with fmt "//fmt//".")
+
+      do j = 1, 3
+        do i = 1, 4
+          x32(i,j) = int(max(min(x(i,j), int(huge(0_int32), int64)), -int(huge(0_int32), int64) - 1), int32)
+          x16(i,j) = int(max(min(x(i,j), int(huge(0_int16), int64)), -int(huge(0_int16), int64) - 1), int16)
+          x8(i,j)  = int(max(min(x(i,j), int(huge(0_int8), int64)), -int(huge(0_int8), int64) - 1), int8)
+        end do
+      end do
+
+      call to_file(x32, file=file, fmt=fmt)
+      call cast(x32, into=cells, fmt=fmt)
+      call check(read_raw(file) == text_of(cells), "int32 with fmt "//fmt//".")
+
+      call to_file(x16, file=file, fmt=fmt)
+      call cast(x16, into=cells, fmt=fmt)
+      call check(read_raw(file) == text_of(cells), "int16 with fmt "//fmt//".")
+
+      call to_file(x8, file=file, fmt=fmt)
+      call cast(x8, into=cells, fmt=fmt)
+      call check(read_raw(file) == text_of(cells), "int8 with fmt "//fmt//".")
+    end subroutine expect_integers
+
+    function text_of(cells) result(text)
+      type(String), intent(in)      :: cells(:,:)
+      character(len=:), allocatable :: text
+
+      integer :: i, j
+
+      text = ""
+
+      do i = 1, size(cells, dim=1)
+        do j = 1, size(cells, dim=2)
+          text = text//cells(i,j)%as_str()
+          if ( j < size(cells, dim=2) ) text = text//","
+        end do
+
+        text = text//IOFL_LF
+      end do
+    end function text_of
+  end subroutine to_file_matches_cast_integers
+
+  subroutine to_file_quotes_numbers()
+    !! A number or header with a character of the delimiter in it is quoted, and a pair in parentheses never is.
+    character(len=:), allocatable :: file
+    complex(real64)               :: z(1,2)
+
+    file = scratch()//".csv"
+
+    call to_file(reshape([1.5_real64, 20.0_real64], [1,2]), file=file, header=["a.b","c d"], delim=".", &
+                 fmt="f", decimals=1)
+    call check(read_raw(file) == '"a.b".c d'//IOFL_LF//'"1.5"."20.0"'//IOFL_LF, "Delimiter in every number.")
+
+    call to_file(reshape([12, 34, 51], [1,3]), file=file, delim="1")
+    call check(read_raw(file) == '"12"1341"51"'//IOFL_LF, "Delimiter in some integers.")
+
+    call to_file(reshape([12, 34], [1,2]), file=file, header=['q"', "r "], delim="")
+    call check(read_raw(file) == '"q"""r'//IOFL_LF//"1234"//IOFL_LF, "Empty delimiter.")
+
+    z(1,1) = (1.0_real64,2.0_real64); z(1,2) = (3.0_real64,-4.0_real64)
+
+    call to_file(z, file=file, header=["(a,b)","c,d  "], fmt="f", decimals=1)
+    call check(read_raw(file) == '(a,b),"c,d"'//IOFL_LF//"(1.0,2.0),(3.0,-4.0)"//IOFL_LF, "Pairs.")
+
+    call to_file(z, file=file, delim="+", fmt="f", decimals=1, im="j")
+    call check(read_raw(file) == '"1.0+2.0j"+3.0-4.0j'//IOFL_LF, "Delimiter in a sum.")
+
+    call to_file(z, file=file, fmt="f", decimals=1, im=",")
+    call check(read_raw(file) == '"1.0+2.0,","3.0-4.0,"'//IOFL_LF, "Delimiter as the imaginary unit.")
+  end subroutine to_file_quotes_numbers
+
+  subroutine to_file_empty_arrays()
+    !! Arrays without rows leave only the header, and arrays without columns leave an empty file with any delimiter.
+    character(len=:), allocatable :: file
+    real(real64)                  :: x(3,2)
+    character(len=512)            :: msg
+    integer                       :: st
+
+    file = scratch()//".csv"; x = 1.0_real64
+
+    call to_file(x(1:0,:), file=file, header=["a","b"], stat=st, errmsg=msg)
+    call expect_equal(st, 0, "No rows.")
+    call check(read_raw(file) == "a,b"//IOFL_LF, "No rows should leave the header.")
+
+    call to_file(x(1:0,1), file=file, header=[" "], stat=st, errmsg=msg)
+    call expect_equal(st, 0, "No rows and a blank header.")
+    call check(read_raw(file) == '""'//IOFL_LF, "A blank header should be quoted, as an empty line would be skipped.")
+
+    call to_file(x(:,1:0), file=file, delim="; ", stat=st, errmsg=msg)
+    call expect_equal(st, 0, "No columns: "//trim(msg))
+    call expect_equal(len(read_raw(file)), 0, "No columns should leave an empty file.")
+  end subroutine to_file_empty_arrays
+
+  subroutine to_file_larger_than_a_block()
+    !! `to_file` writes a file in blocks of about a million characters. This one has three, and a header longer than
+    !! the block that a small file gets.
+    integer, allocatable          :: x(:,:), y(:,:)
+    character(len=:), allocatable :: file, long
+    integer                       :: i
+
+    file = scratch()//".csv"
+    x = reshape([(i*7919 - 1000000000, i = 1, 240000)], [40000,6])
+
+    call to_file(x, file=file)
+    call from_file(file, into=y)
+    call check(all(shape(y) == shape(x)), "The shape should survive.")
+    if ( all(shape(y) == shape(x)) ) call check(all(y == x), "The numbers should survive.")
+    call check(len(read_raw(file)) > 2*2**20, "The file should have three blocks.")
+
+    long = repeat("name", 500)
+    call to_file([5], file=file, header=[long])
+    call check(read_raw(file) == long//IOFL_LF//"5"//IOFL_LF, "A long header should be written whole.")
+  end subroutine to_file_larger_than_a_block
+
+  subroutine expect_text_of_cast(x, locale, decimals, fmt)
     real(real64),     intent(in)           :: x(:,:)
     character(len=*), intent(in)           :: locale
     integer,          intent(in), optional :: decimals
+    character(len=*), intent(in), optional :: fmt
 
-    character(len=:), allocatable :: file, text, expected, cell, delim
+    character(len=:), allocatable :: file, text, expected, cell, delim, fmt_
     integer                       :: i, j, pos
+
+    fmt_ = "e"
+    if ( present(fmt) ) fmt_ = fmt
 
     file  = scratch()//".csv"
     delim = ","
     if ( locale == "EU" ) delim = ";"
 
-    call to_file(x, file=file, locale=locale, decimals=decimals)
+    call to_file(x, file=file, locale=locale, fmt=fmt_, decimals=decimals)
     text = read_raw(file)
 
     allocate( character(len=len(text)) :: expected )
@@ -1139,12 +1350,12 @@ contains
 
     do i = 1, size(x, dim=1)
       do j = 1, size(x, dim=2)
-        call cast(x(i,j), into=cell, locale=locale, fmt="e", decimals=decimals)
+        call cast(x(i,j), into=cell, locale=locale, fmt=fmt_, decimals=decimals)
         if ( j < size(x, dim=2) ) cell = cell//delim
         if ( j == size(x, dim=2) ) cell = cell//IOFL_LF
 
         if ( pos + len(cell) > len(expected) ) then
-          call check(.false., "The file is shorter than the text of cast, locale "//locale//"."); return
+          call check(.false., "The file is shorter than the text of cast, fmt "//fmt_//", locale "//locale//"."); return
         end if
 
         expected(pos+1:pos+len(cell)) = cell
@@ -1152,7 +1363,8 @@ contains
       end do
     end do
 
-    call expect_equal(pos, len(text), "the length of the file, locale "//locale)
-    call check(text == expected, "The file should hold the text of cast for each number, locale "//locale//".")
+    call expect_equal(pos, len(text), "the length of the file, fmt "//fmt_//", locale "//locale)
+    call check(text == expected, "The file should hold the text of cast for each number, fmt "//fmt_//", locale "// &
+                                 locale//".")
   end subroutine expect_text_of_cast
 end module array_files_cases

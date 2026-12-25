@@ -446,6 +446,85 @@ submodule (io_fortran_lib) io_string_methods
     call write_cells(self, .false., cell_array, file, row_separator, column_separator, append, stat, errmsg, format)
   end procedure write_file
 
+  module procedure open_writer
+    integer(i64), parameter :: BLOCK_SIZE = 2_i64**20
+
+    writer%delim   = delim
+    writer%pairs   = pairs
+    writer%special = special_characters(LF//delim)
+
+    allocate( character(len=max(min(most, BLOCK_SIZE), 256_i64)) :: writer%block, &
+              stat=writer%stat, errmsg=writer%errmsg )
+
+    if ( writer%stat /= 0 ) then
+      writer%stat = ALLOC_ERR; return
+    end if
+
+    call open_to_write(file, .false., writer%unit, writer%stat, writer%errmsg)
+  end procedure open_writer
+
+  module procedure write_cell
+    integer(i64) :: length, needed, n
+
+    if ( writer%stat /= 0 ) return
+
+    length = len(text, kind=i64)
+
+    if ( check ) then
+      if ( needs_quotes(text, writer%special, writer%pairs) ) length = length + 2_i64 + quote_count(text)
+    end if
+
+    needed = length + len(writer%delim, kind=i64) + 1_i64
+
+    if ( writer%n + needed > len(writer%block, kind=i64) ) then
+      call write_block(writer)
+      if ( writer%stat /= 0 ) return
+
+      if ( needed > len(writer%block, kind=i64) ) then
+        deallocate(writer%block)
+        allocate( character(len=needed) :: writer%block, stat=writer%stat, errmsg=writer%errmsg )
+
+        if ( writer%stat /= 0 ) then
+          writer%stat = ALLOC_ERR
+          call close_quietly(writer%unit)
+          return
+        end if
+      end if
+    end if
+
+    n = writer%n
+
+    if ( length == len(text, kind=i64) ) then
+      writer%block(n+1_i64:n+length) = text
+    else
+      call write_quoted(text, writer%block(n+1_i64:n+length))
+    end if
+
+    n = n + length
+
+    if ( ends_row ) then
+      n = n + 1_i64
+      writer%block(n:n) = LF
+    else
+      writer%block(n+1_i64:n+len(writer%delim, kind=i64)) = writer%delim
+      n = n + len(writer%delim, kind=i64)
+    end if
+
+    writer%n = n
+  end procedure write_cell
+
+  module procedure close_writer
+    call write_block(writer)
+
+    if ( writer%stat == 0 ) then
+      close(unit=writer%unit, iostat=writer%stat, iomsg=writer%errmsg)
+      if ( writer%stat /= 0 ) writer%stat = WRITE_ERR
+    end if
+
+    stat = writer%stat
+    if ( stat /= 0 ) errmsg = writer%errmsg
+  end procedure close_writer
+
   module procedure write_cells
     character(len=:), allocatable :: ext
 
@@ -464,12 +543,10 @@ submodule (io_fortran_lib) io_string_methods
 
     integer(i64) :: total_len, pos
     integer      :: file_unit, nrows, ncols, row_sep_len, col_sep_len, row, col
-    logical      :: exists
 
     dummy_msg=EMPTY_STR; dummy_stat=0
     total_len=0_i64; pos=0_i64
     file_unit=0; nrows=0; ncols=0; row_sep_len=0; col_sep_len=0; row=0; col=0
-    exists=.false.
 
     ext = ext_of(file)
 
@@ -522,16 +599,7 @@ submodule (io_fortran_lib) io_string_methods
       return
     end if
 
-    special = .false.                                  ! Part of a separator next to a whole one is ambiguous
-    special(iachar(QQUOTE)) = .true.; special(iachar(CR)) = .true.; special(iachar(LF)) = .true.
-
-    do row = 1, col_sep_len
-      special(iand(ichar(column_separator_(row:row)), 255)) = .true.
-    end do
-
-    do row = 1, row_sep_len
-      special(iand(ichar(row_separator_(row:row)), 255)) = .true.
-    end do
+    special = special_characters(row_separator_//column_separator_)
 
     do col = 1, ncols
       do row = 1, nrows
@@ -554,6 +622,7 @@ submodule (io_fortran_lib) io_string_methods
 
     total_len = sum(lengths) + int(nrows, kind=i64)*row_sep_len + &
                 int(nrows, kind=i64)*(ncols - 1)*col_sep_len
+    if ( ncols == 0 ) total_len = 0_i64
 
     allocate( character(len=total_len) :: self%buf, stat=stat_, errmsg=errmsg_ )
     self%n = total_len
@@ -594,39 +663,16 @@ submodule (io_fortran_lib) io_string_methods
       end if
     end do positional_transfers
 
-    inquire(file=file, exist=exists, iostat=stat_, iomsg=errmsg_)
+    call open_to_write(file, append_, file_unit, stat_, errmsg_)
 
     if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
       call stop_if_unhandled(stat_, errmsg_, present(stat))
       return
     end if
 
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat_, iomsg=errmsg_ )
-    else
-      if ( .not. append_ ) then
-        open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-              action="write", access="stream", iostat=stat_, iomsg=errmsg_ )
-      else
-        open( newunit=file_unit, file=file, status="old", form="unformatted", &
-              action="write", access="stream", position="append", iostat=stat_, iomsg=errmsg_ )
-      end if
-    end if
+    call write_text(file_unit, self%buf(:self%n), stat_, errmsg_)
 
     if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    write(unit=file_unit, iostat=stat_, iomsg=errmsg_) self%buf(:self%n)
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
       call close_quietly(file_unit)
       call stop_if_unhandled(stat_, errmsg_, present(stat))
       return
@@ -1016,6 +1062,79 @@ submodule (io_fortran_lib) io_string_methods
 
     cell%n = length
   end subroutine unquote
+
+  subroutine open_to_write(file, append, unit, status, message)
+    character(len=*), intent(in)    :: file
+    logical,          intent(in)    :: append
+    integer,          intent(out)   :: unit, status
+    character(len=*), intent(inout) :: message
+
+    logical :: exists
+
+    unit = output_unit
+    inquire(file=file, exist=exists, iostat=status, iomsg=message)
+
+    if ( status /= 0 ) then
+      status = WRITE_ERR; return
+    end if
+
+    if ( .not. exists ) then
+      open( newunit=unit, file=file, status="new", form="unformatted", &
+            action="write", access="stream", iostat=status, iomsg=message )
+    else if ( .not. append ) then
+      open( newunit=unit, file=file, status="replace", form="unformatted", &
+            action="write", access="stream", iostat=status, iomsg=message )
+    else
+      open( newunit=unit, file=file, status="old", form="unformatted", &
+            action="write", access="stream", position="append", iostat=status, iomsg=message )
+    end if
+
+    if ( status /= 0 ) status = WRITE_ERR
+  end subroutine open_to_write
+
+  subroutine write_block(writer)
+    type(cell_writer), intent(inout) :: writer
+
+    if ( (writer%stat /= 0) .or. (writer%n == 0_i64) ) return
+
+    call write_text(writer%unit, writer%block(:writer%n), writer%stat, writer%errmsg)
+    writer%n = 0_i64
+
+    if ( writer%stat /= 0 ) call close_quietly(writer%unit)
+  end subroutine write_block
+
+  subroutine write_text(unit, text, status, message)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Writes `text` and flushes it. Without the `flush`, flang 23 doesn't report that a disk is full, and the next
+    !! `write` ends the program.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer,          intent(in)    :: unit
+    character(len=*), intent(in)    :: text
+    integer,          intent(out)   :: status
+    character(len=*), intent(inout) :: message
+
+    write(unit=unit, iostat=status, iomsg=message) text
+    if ( status == 0 ) flush(unit=unit, iostat=status, iomsg=message)
+    if ( status /= 0 ) status = WRITE_ERR
+  end subroutine write_text
+
+  pure function special_characters(separators) result(special)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds which characters a cell needs quotes for: quotes, the ends of lines, and every character of a separator,
+    !! since part of a separator next to a whole one is ambiguous.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in) :: separators
+    logical                      :: special(0:255)
+
+    integer :: i
+
+    special = .false.
+    special(iachar(QQUOTE)) = .true.; special(iachar(CR)) = .true.; special(iachar(LF)) = .true.
+
+    do i = 1, len(separators)
+      special(iand(ichar(separators(i:i)), 255)) = .true.
+    end do
+  end function special_characters
 
   pure function needs_quotes(text, special, pairs) result(needed)
     character(len=*), intent(in) :: text

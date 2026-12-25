@@ -5,6 +5,7 @@ submodule (io_fortran_lib) io_text
   !! This submodule provides module procedure implementations for the **public interface** `echo` and the **private
   !! interfaces** `to_text` and `from_text`.
   !---------------------------------------------------------------------------------------------------------------------
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_negative
   implicit none (type, external)
 
   ! Definitions and interfaces ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -220,554 +221,946 @@ submodule (io_fortran_lib) io_text
 
 #ifdef IOFL_HAS_R128
   module procedure to_text_c128
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 2, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    real(r128)                 :: numbers(MOST_TEXTS)
+    character(len=2*TEXT_WIDTH+len(im)+8) :: cell
+    integer                   :: length
+    logical                   :: pair, plus
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .true., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, locale, im)
+    pair  = (len_trim(im) == 0)
 
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals, im)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals, im)
-        end do
-    end select
+    col = 1; written = 0_i64
 
-    call write_cells(text_file, .true., cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(2*i-1) = real(x(int(written)+i), kind=r128); numbers(2*i) = aimag(x(int(written)+i))
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(2*i-1) = real(x(row,j), kind=r128); numbers(2*i) = aimag(x(row,j))
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n*PARTS), locale, fmt, decimals, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( (lengths(2*i-1) == 0) .or. (lengths(2*i) == 0) ) then
+          call write_cell(writer, str(cmplx(numbers(2*i-1), numbers(2*i), kind=r128), locale, fmt, decimals, im), &
+                          ends_row, check .and. (.not. pair))
+        else
+          associate ( re => texts(2*i-1)(:lengths(2*i-1)), im_part => texts(2*i)(:lengths(2*i)) )
+            if ( pair ) then
+              length = len(re) + len(im_part) + 3
+              cell(1:1) = "("
+              cell(2:len(re)+1) = re
+              cell(len(re)+2:len(re)+2) = merge(SEMICOLON, COMMA, locale == "EU")
+              cell(len(re)+3:length-1) = im_part
+              cell(length:length) = ")"
+            else
+              plus   = (fmt == "z") .or. (.not. ieee_is_negative(numbers(2*i)))
+              length = len(re)
+              cell(:length) = re
+
+              if ( plus ) then
+                length = length + 1; cell(length:length) = "+"
+              end if
+
+              cell(length+1:length+len(im_part)) = im_part
+              length = length + len(im_part)
+              cell(length+1:length+len(im)) = im
+              length = length + len(im)
+            end if
+          end associate
+
+          call write_cell(writer, cell(:length), ends_row, check .and. (.not. pair))
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_c128
 #endif
 
   module procedure to_text_c64
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 2, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    real(r64)                 :: numbers(MOST_TEXTS)
+    character(len=2*TEXT_WIDTH+len(im)+8) :: cell
+    integer                   :: length
+    logical                   :: pair, plus
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .true., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, locale, im)
+    pair  = (len_trim(im) == 0)
 
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals, im)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals, im)
-        end do
-    end select
+    col = 1; written = 0_i64
 
-    call write_cells(text_file, .true., cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(2*i-1) = real(x(int(written)+i), kind=r64); numbers(2*i) = aimag(x(int(written)+i))
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(2*i-1) = real(x(row,j), kind=r64); numbers(2*i) = aimag(x(row,j))
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n*PARTS), locale, fmt, decimals, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( (lengths(2*i-1) == 0) .or. (lengths(2*i) == 0) ) then
+          call write_cell(writer, str(cmplx(numbers(2*i-1), numbers(2*i), kind=r64), locale, fmt, decimals, im), &
+                          ends_row, check .and. (.not. pair))
+        else
+          associate ( re => texts(2*i-1)(:lengths(2*i-1)), im_part => texts(2*i)(:lengths(2*i)) )
+            if ( pair ) then
+              length = len(re) + len(im_part) + 3
+              cell(1:1) = "("
+              cell(2:len(re)+1) = re
+              cell(len(re)+2:len(re)+2) = merge(SEMICOLON, COMMA, locale == "EU")
+              cell(len(re)+3:length-1) = im_part
+              cell(length:length) = ")"
+            else
+              plus   = (fmt == "z") .or. (.not. ieee_is_negative(numbers(2*i)))
+              length = len(re)
+              cell(:length) = re
+
+              if ( plus ) then
+                length = length + 1; cell(length:length) = "+"
+              end if
+
+              cell(length+1:length+len(im_part)) = im_part
+              length = length + len(im_part)
+              cell(length+1:length+len(im)) = im
+              length = length + len(im)
+            end if
+          end associate
+
+          call write_cell(writer, cell(:length), ends_row, check .and. (.not. pair))
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_c64
 
   module procedure to_text_c32
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 2, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    real(r32)                 :: numbers(MOST_TEXTS)
+    character(len=2*TEXT_WIDTH+len(im)+8) :: cell
+    integer                   :: length
+    logical                   :: pair, plus
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .true., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, locale, im)
+    pair  = (len_trim(im) == 0)
 
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals, im)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals, im)
-        end do
-    end select
+    col = 1; written = 0_i64
 
-    call write_cells(text_file, .true., cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(2*i-1) = real(x(int(written)+i), kind=r32); numbers(2*i) = aimag(x(int(written)+i))
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(2*i-1) = real(x(row,j), kind=r32); numbers(2*i) = aimag(x(row,j))
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n*PARTS), locale, fmt, decimals, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( (lengths(2*i-1) == 0) .or. (lengths(2*i) == 0) ) then
+          call write_cell(writer, str(cmplx(numbers(2*i-1), numbers(2*i), kind=r32), locale, fmt, decimals, im), &
+                          ends_row, check .and. (.not. pair))
+        else
+          associate ( re => texts(2*i-1)(:lengths(2*i-1)), im_part => texts(2*i)(:lengths(2*i)) )
+            if ( pair ) then
+              length = len(re) + len(im_part) + 3
+              cell(1:1) = "("
+              cell(2:len(re)+1) = re
+              cell(len(re)+2:len(re)+2) = merge(SEMICOLON, COMMA, locale == "EU")
+              cell(len(re)+3:length-1) = im_part
+              cell(length:length) = ")"
+            else
+              plus   = (fmt == "z") .or. (.not. ieee_is_negative(numbers(2*i)))
+              length = len(re)
+              cell(:length) = re
+
+              if ( plus ) then
+                length = length + 1; cell(length:length) = "+"
+              end if
+
+              cell(length+1:length+len(im_part)) = im_part
+              length = length + len(im_part)
+              cell(length+1:length+len(im)) = im
+              length = length + len(im)
+            end if
+          end associate
+
+          call write_cell(writer, cell(:length), ends_row, check .and. (.not. pair))
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_c32
-
 
 #ifdef IOFL_HAS_R128
   module procedure to_text_r128
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 1, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    real(r128)                 :: numbers(MOST_TEXTS)
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .false., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, locale, EMPTY_STR)
 
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals)
-        end do
-    end select
+    col = 1; written = 0_i64
 
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(i) = x(int(written)+i)
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(i) = x(row,j)
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n*PARTS), locale, fmt, decimals, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+        else
+          call write_cell(writer, str(numbers(i), locale, fmt, decimals), ends_row, check)
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_r128
 #endif
 
   module procedure to_text_r64
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 1, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    real(r64)                 :: numbers(MOST_TEXTS)
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .false., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, locale, EMPTY_STR)
 
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals)
-        end do
-    end select
+    col = 1; written = 0_i64
 
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(i) = x(int(written)+i)
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(i) = x(row,j)
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n*PARTS), locale, fmt, decimals, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+        else
+          call write_cell(writer, str(numbers(i), locale, fmt, decimals), ends_row, check)
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_r64
 
   module procedure to_text_r32
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 1, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    real(r32)                 :: numbers(MOST_TEXTS)
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .false., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, locale, EMPTY_STR)
 
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals)
-        end do
-    end select
+    col = 1; written = 0_i64
 
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(i) = x(int(written)+i)
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(i) = x(row,j)
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n*PARTS), locale, fmt, decimals, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+        else
+          call write_cell(writer, str(numbers(i), locale, fmt, decimals), ends_row, check)
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_r32
 
-
   module procedure to_text_i64
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 1, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    integer(i64)              :: numbers(MOST_TEXTS)
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .false., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, LOCALES(1), EMPTY_STR)
 
-    select rank(x)
-      rank(1); call cast(x, numerical_data(:,1), fmt)
-      rank(2); call cast(x, numerical_data, fmt)
-    end select
+    col = 1; written = 0_i64
 
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(i) = int(x(int(written)+i), kind=i64)
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(i) = int(x(row,j), kind=i64)
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n), int(bit_size(0_i64)), fmt, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_i64
 
   module procedure to_text_i32
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 1, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    integer(i64)              :: numbers(MOST_TEXTS)
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .false., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, LOCALES(1), EMPTY_STR)
 
-    select rank(x)
-      rank(1); call cast(x, numerical_data(:,1), fmt)
-      rank(2); call cast(x, numerical_data, fmt)
-    end select
+    col = 1; written = 0_i64
 
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(i) = int(x(int(written)+i), kind=i64)
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(i) = int(x(row,j), kind=i64)
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n), int(bit_size(0_i32)), fmt, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_i32
 
   module procedure to_text_i16
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 1, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    integer(i64)              :: numbers(MOST_TEXTS)
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .false., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, LOCALES(1), EMPTY_STR)
 
-    select rank(x)
-      rank(1); call cast(x, numerical_data(:,1), fmt)
-      rank(2); call cast(x, numerical_data, fmt)
-    end select
+    col = 1; written = 0_i64
 
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(i) = int(x(int(written)+i), kind=i64)
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(i) = int(x(row,j), kind=i64)
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n), int(bit_size(0_i16)), fmt, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_i16
 
   module procedure to_text_i8
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = 1, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+    integer(i64)              :: numbers(MOST_TEXTS)
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, .false., &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
+        else
+          call write_cell(writer, trim(header(1)), .true., .true.)
+        end if
+      end do
     end if
 
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, LOCALES(1), EMPTY_STR)
 
-    select rank(x)
-      rank(1); call cast(x, numerical_data(:,1), fmt)
-      rank(2); call cast(x, numerical_data, fmt)
-    end select
+    col = 1; written = 0_i64
 
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+            numbers(i) = int(x(int(written)+i), kind=i64)
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+            numbers(i) = int(x(row,j), kind=i64)
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+      call format_numbers(numbers(:n), int(bit_size(0_i8)), fmt, texts, lengths)
+
+      do i = 1, n
+        ends_row = (col == ncols)
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+        end if
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
+    end do
+
+    call close_writer(writer, stat, errmsg)
   end procedure to_text_i8
-
 
   ! Reading Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #ifdef IOFL_HAS_R128
@@ -1384,4 +1777,27 @@ submodule (io_fortran_lib) io_text
     end if
   end procedure from_text_i8
 
+
+  pure function number_needs_check(special, locale, im) result(needed)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds whether the text of a number can have a `special` character in it.
+    !-------------------------------------------------------------------------------------------------------------------
+    logical,          intent(in) :: special(0:255)
+    character(len=*), intent(in) :: locale, im
+    logical                      :: needed
+
+    character(len=*), parameter :: IN_NUMBERS = "0123456789+-abcdefxNInf"
+
+    integer :: i
+
+    needed = special(iachar(merge(COMMA, POINT, locale == "EU")))
+
+    do i = 1, len(IN_NUMBERS)
+      needed = needed .or. special(iachar(IN_NUMBERS(i:i)))
+    end do
+
+    do i = 1, len(im)
+      needed = needed .or. special(iand(ichar(im(i:i)), 255))
+    end do
+  end function number_needs_check
 end submodule io_text
