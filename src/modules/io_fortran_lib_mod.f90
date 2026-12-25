@@ -155,6 +155,16 @@ module io_fortran_lib
       procedure, pass(self), public :: read_line
   end type String
 
+  type :: cell_table
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Private type for where the cells of a text are. In row-major order, cell `k` is `text(first(k):final(k))`. A
+    !! quoted cell with escaped quotes, or with text after its closing quote, isn't a slice of the text: its `first(k)`
+    !! is minus the position of its opening quote, and `get_cell` gives its text.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer(i64), allocatable :: first(:), final(:)
+    integer                   :: nrows = 0, ncols = 0
+  end type cell_table
+
   interface                                                                                ! Submodule io_string_methods
     !-------------------------------------------------------------------------------------------------------------------
     !! Methods for the `String` type.
@@ -472,17 +482,29 @@ module io_fortran_lib
       character(len=*), intent(in), optional :: format
     end subroutine write_file
 
-    recursive module subroutine read_cells(self, file, pairs, cell_array, row_separator, column_separator, &
-                                           stat, errmsg, format)
-      class(String),    intent(inout)                      :: self
-      character(len=*), intent(in)                         :: file
-      logical,          intent(in)                         :: pairs
-      type(String),     intent(out), optional, allocatable :: cell_array(:,:)
-      character(len=*), intent(in),  optional      :: row_separator, column_separator
-      integer,          intent(out), optional, target      :: stat
-      character(len=*), intent(out), optional, target      :: errmsg
-      character(len=*), intent(in), optional :: format
-    end subroutine read_cells
+    recursive module subroutine find_cells(self, file, pairs, column_separator, cells, stat, errmsg)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Reads a text file into `self` and finds its cells, without making a `String` for each one. With `pairs`,
+      !! separators in a cell that starts with a parenthesis are data up to the closing one.
+      !-----------------------------------------------------------------------------------------------------------------
+      type(String),     intent(inout) :: self
+      character(len=*), intent(in)    :: file
+      logical,          intent(in)    :: pairs
+      character(len=*), intent(in)    :: column_separator
+      type(cell_table), intent(out)   :: cells
+      integer,          intent(out)   :: stat
+      character(len=*), intent(inout) :: errmsg
+    end subroutine find_cells
+
+    pure recursive module subroutine get_cell(text, cells, row, col, cell)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Sets `cell` to the text of one of the `cells` of `text`.
+      !-----------------------------------------------------------------------------------------------------------------
+      character(len=*), intent(in)    :: text
+      type(cell_table), intent(in)    :: cells
+      integer,          intent(in)    :: row, col
+      type(String),     intent(inout) :: cell
+    end subroutine get_cell
 
     recursive module subroutine write_cells(self, pairs, cell_array, file, row_separator, column_separator, &
                                             append, &
@@ -2383,38 +2405,109 @@ module io_fortran_lib
 
   end interface from_text
 
-  interface cast_cells                                                                           ! Submodule io_internal
+  interface read_numbers                                                                         ! Submodule io_internal
     !-------------------------------------------------------------------------------------------------------------------
-    !! Private interface for reading a column of cells into numbers, with the same results as the elemental `cast`. It
-    !! reads many cells in one statement, because each internal `read` costs more than the number it reads.
+    !! Private interface for reading the `cells` of `text`, after `skip` header rows, into an array of numbers, with the
+    !! same results as `cast`. Blank cells of real and complex numbers read as NaN. A cell that isn't a number reads as
+    !! zero, and `bad` is the row and column of the first one in array element order, or zero if there is none.
     !-------------------------------------------------------------------------------------------------------------------
 #ifdef IOFL_HAS_R128
-    recursive module subroutine cast_cells_r128(cells, into, locale, fmt, cell_stat)
-      type(String),     intent(in)  :: cells(:)
-      real(r128),       intent(out) :: into(:)
-      character(len=*), intent(in)  :: locale
-      character(len=*), intent(in)  :: fmt
-      integer,          intent(out) :: cell_stat(:)
-    end subroutine cast_cells_r128
+    pure recursive module subroutine read_numbers_c128(text, cells, skip, nrows, ncols, locale, fmt, im, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt, im
+      complex(r128),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_c128
 #endif
 
-    recursive module subroutine cast_cells_r64(cells, into, locale, fmt, cell_stat)
-      type(String),     intent(in)  :: cells(:)
-      real(r64),       intent(out) :: into(:)
-      character(len=*), intent(in)  :: locale
-      character(len=*), intent(in)  :: fmt
-      integer,          intent(out) :: cell_stat(:)
-    end subroutine cast_cells_r64
+    pure recursive module subroutine read_numbers_c64(text, cells, skip, nrows, ncols, locale, fmt, im, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt, im
+      complex(r64),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_c64
 
-    recursive module subroutine cast_cells_r32(cells, into, locale, fmt, cell_stat)
-      type(String),     intent(in)  :: cells(:)
-      real(r32),       intent(out) :: into(:)
-      character(len=*), intent(in)  :: locale
-      character(len=*), intent(in)  :: fmt
-      integer,          intent(out) :: cell_stat(:)
-    end subroutine cast_cells_r32
+    pure recursive module subroutine read_numbers_c32(text, cells, skip, nrows, ncols, locale, fmt, im, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt, im
+      complex(r32),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_c32
 
-  end interface cast_cells
+
+#ifdef IOFL_HAS_R128
+    pure recursive module subroutine read_numbers_r128(text, cells, skip, nrows, ncols, locale, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt
+      real(r128),        intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_r128
+#endif
+
+    pure recursive module subroutine read_numbers_r64(text, cells, skip, nrows, ncols, locale, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt
+      real(r64),        intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_r64
+
+    pure recursive module subroutine read_numbers_r32(text, cells, skip, nrows, ncols, locale, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt
+      real(r32),        intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_r32
+
+
+    pure recursive module subroutine read_numbers_i64(text, cells, skip, nrows, ncols, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: fmt
+      integer(i64),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_i64
+
+    pure recursive module subroutine read_numbers_i32(text, cells, skip, nrows, ncols, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: fmt
+      integer(i32),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_i32
+
+    pure recursive module subroutine read_numbers_i16(text, cells, skip, nrows, ncols, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: fmt
+      integer(i16),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_i16
+
+    pure recursive module subroutine read_numbers_i8(text, cells, skip, nrows, ncols, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: fmt
+      integer(i8),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_i8
+
+  end interface read_numbers
 
   interface to_binary                                                                              ! Submodule io_binary
     !-------------------------------------------------------------------------------------------------------------------

@@ -5,7 +5,6 @@ submodule (io_fortran_lib) io_text
   !! This submodule provides module procedure implementations for the **public interface** `echo` and the **private
   !! interfaces** `to_text` and `from_text`.
   !---------------------------------------------------------------------------------------------------------------------
-  use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
   implicit none (type, external)
 
   ! Definitions and interfaces ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -773,31 +772,31 @@ submodule (io_fortran_lib) io_text
   ! Reading Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 #ifdef IOFL_HAS_R128
   module procedure from_text_c128
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-    logical, allocatable      :: blank(:,:)
-    integer                   :: first
-    real(r128)                 :: nan_part
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call read_cells(text_file, file, len(im) == 0, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, len(im) == 0, delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -807,22 +806,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_c128(text_file%buf(:text_file%n), cells, skip, nrows, 1, locale, fmt, im, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_c128(text_file%buf(:text_file%n), cells, skip, nrows, ncols, locale, fmt, im, into, bad)
         end if
     end select
 
@@ -830,73 +824,41 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, locale=locale, fmt=fmt, im=im, stat=cell_stat)
-        end if
-    end select
-
-    if ( any(cell_stat /= 0) ) then
-      nan_part = ieee_value(0e0_r128, ieee_quiet_nan)
-      blank = is_blank(cells)
-      first = 1
-      if ( header ) first = 2
-
-      select rank(into)
-        rank(1)
-          where ( blank(first:,1) ) into = cmplx(nan_part, nan_part, kind=r128)
-        rank(2)
-          where ( blank(first:,:) ) into = cmplx(nan_part, nan_part, kind=r128)
-      end select
-
-      where ( blank ) cell_stat = 0
-    end if
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_c128
 #endif
 
   module procedure from_text_c64
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-    logical, allocatable      :: blank(:,:)
-    integer                   :: first
-    real(r64)                 :: nan_part
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call read_cells(text_file, file, len(im) == 0, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, len(im) == 0, delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -906,22 +868,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_c64(text_file%buf(:text_file%n), cells, skip, nrows, 1, locale, fmt, im, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_c64(text_file%buf(:text_file%n), cells, skip, nrows, ncols, locale, fmt, im, into, bad)
         end if
     end select
 
@@ -929,72 +886,40 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, locale=locale, fmt=fmt, im=im, stat=cell_stat)
-        end if
-    end select
-
-    if ( any(cell_stat /= 0) ) then
-      nan_part = ieee_value(0e0_r64, ieee_quiet_nan)
-      blank = is_blank(cells)
-      first = 1
-      if ( header ) first = 2
-
-      select rank(into)
-        rank(1)
-          where ( blank(first:,1) ) into = cmplx(nan_part, nan_part, kind=r64)
-        rank(2)
-          where ( blank(first:,:) ) into = cmplx(nan_part, nan_part, kind=r64)
-      end select
-
-      where ( blank ) cell_stat = 0
-    end if
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_c64
 
   module procedure from_text_c32
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-    logical, allocatable      :: blank(:,:)
-    integer                   :: first
-    real(r32)                 :: nan_part
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call read_cells(text_file, file, len(im) == 0, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, len(im) == 0, delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -1004,22 +929,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_c32(text_file%buf(:text_file%n), cells, skip, nrows, 1, locale, fmt, im, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_c32(text_file%buf(:text_file%n), cells, skip, nrows, ncols, locale, fmt, im, into, bad)
         end if
     end select
 
@@ -1027,73 +947,41 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, locale=locale, fmt=fmt, im=im, stat=cell_stat)
-        end if
-    end select
-
-    if ( any(cell_stat /= 0) ) then
-      nan_part = ieee_value(0e0_r32, ieee_quiet_nan)
-      blank = is_blank(cells)
-      first = 1
-      if ( header ) first = 2
-
-      select rank(into)
-        rank(1)
-          where ( blank(first:,1) ) into = cmplx(nan_part, nan_part, kind=r32)
-        rank(2)
-          where ( blank(first:,:) ) into = cmplx(nan_part, nan_part, kind=r32)
-      end select
-
-      where ( blank ) cell_stat = 0
-    end if
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_c32
-
 
 #ifdef IOFL_HAS_R128
   module procedure from_text_r128
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-    logical, allocatable      :: blank(:,:)
-    integer                   :: first, col
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, .false., delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -1103,22 +991,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_r128(text_file%buf(:text_file%n), cells, skip, nrows, 1, locale, fmt, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_r128(text_file%buf(:text_file%n), cells, skip, nrows, ncols, locale, fmt, into, bad)
         end if
     end select
 
@@ -1126,66 +1009,41 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    first = 1
-    if ( header ) first = 2
-
-    select rank(into)
-      rank(1)
-        call cast_cells(cells(first:,1), into, locale, fmt, cell_stat(first:,1))
-      rank(2)
-        do col = 1, ncols
-          call cast_cells(cells(first:,col), into(:,col), locale, fmt, cell_stat(first:,col))
-        end do
-    end select
-
-    if ( any(cell_stat /= 0) ) then
-      blank = is_blank(cells)
-
-      select rank(into)
-        rank(1)
-          where ( blank(first:,1) ) into = ieee_value(0e0_r128, ieee_quiet_nan)
-        rank(2)
-          where ( blank(first:,:) ) into = ieee_value(0e0_r128, ieee_quiet_nan)
-      end select
-
-      where ( blank ) cell_stat = 0
-    end if
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_r128
 #endif
 
   module procedure from_text_r64
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-    logical, allocatable      :: blank(:,:)
-    integer                   :: first, col
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, .false., delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -1195,22 +1053,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_r64(text_file%buf(:text_file%n), cells, skip, nrows, 1, locale, fmt, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_r64(text_file%buf(:text_file%n), cells, skip, nrows, ncols, locale, fmt, into, bad)
         end if
     end select
 
@@ -1218,65 +1071,40 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    first = 1
-    if ( header ) first = 2
-
-    select rank(into)
-      rank(1)
-        call cast_cells(cells(first:,1), into, locale, fmt, cell_stat(first:,1))
-      rank(2)
-        do col = 1, ncols
-          call cast_cells(cells(first:,col), into(:,col), locale, fmt, cell_stat(first:,col))
-        end do
-    end select
-
-    if ( any(cell_stat /= 0) ) then
-      blank = is_blank(cells)
-
-      select rank(into)
-        rank(1)
-          where ( blank(first:,1) ) into = ieee_value(0e0_r64, ieee_quiet_nan)
-        rank(2)
-          where ( blank(first:,:) ) into = ieee_value(0e0_r64, ieee_quiet_nan)
-      end select
-
-      where ( blank ) cell_stat = 0
-    end if
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_r64
 
   module procedure from_text_r32
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-    logical, allocatable      :: blank(:,:)
-    integer                   :: first, col
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, .false., delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -1286,22 +1114,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_r32(text_file%buf(:text_file%n), cells, skip, nrows, 1, locale, fmt, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_r32(text_file%buf(:text_file%n), cells, skip, nrows, ncols, locale, fmt, into, bad)
         end if
     end select
 
@@ -1309,64 +1132,40 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    first = 1
-    if ( header ) first = 2
-
-    select rank(into)
-      rank(1)
-        call cast_cells(cells(first:,1), into, locale, fmt, cell_stat(first:,1))
-      rank(2)
-        do col = 1, ncols
-          call cast_cells(cells(first:,col), into(:,col), locale, fmt, cell_stat(first:,col))
-        end do
-    end select
-
-    if ( any(cell_stat /= 0) ) then
-      blank = is_blank(cells)
-
-      select rank(into)
-        rank(1)
-          where ( blank(first:,1) ) into = ieee_value(0e0_r32, ieee_quiet_nan)
-        rank(2)
-          where ( blank(first:,:) ) into = ieee_value(0e0_r32, ieee_quiet_nan)
-      end select
-
-      where ( blank ) cell_stat = 0
-    end if
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_r32
 
-
   module procedure from_text_i64
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, .false., delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -1376,22 +1175,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_i64(text_file%buf(:text_file%n), cells, skip, nrows, 1, fmt, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_i64(text_file%buf(:text_file%n), cells, skip, nrows, ncols, fmt, into, bad)
         end if
     end select
 
@@ -1399,53 +1193,40 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, fmt, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, fmt, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, fmt, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, fmt, stat=cell_stat)
-        end if
-    end select
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_i64
 
   module procedure from_text_i32
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, .false., delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -1455,22 +1236,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_i32(text_file%buf(:text_file%n), cells, skip, nrows, 1, fmt, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_i32(text_file%buf(:text_file%n), cells, skip, nrows, ncols, fmt, into, bad)
         end if
     end select
 
@@ -1478,53 +1254,40 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, fmt, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, fmt, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, fmt, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, fmt, stat=cell_stat)
-        end if
-    end select
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_i32
 
   module procedure from_text_i16
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, .false., delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -1534,22 +1297,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_i16(text_file%buf(:text_file%n), cells, skip, nrows, 1, fmt, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_i16(text_file%buf(:text_file%n), cells, skip, nrows, ncols, fmt, into, bad)
         end if
     end select
 
@@ -1557,53 +1315,40 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, fmt, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, fmt, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, fmt, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, fmt, stat=cell_stat)
-        end if
-    end select
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_i16
 
   module procedure from_text_i8
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
 
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
+    call find_cells(text_file, file, .false., delim, cells, stat, errmsg)
     if ( stat /= 0 ) return
 
-    call text_file%empty()
+    skip = 0
+    if ( header ) skip = 1
 
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
+    nrows = cells%nrows - skip; ncols = cells%ncols
 
-    if ( (nrows == 1) .and. header ) then
+    if ( nrows == 0 ) then
       stat   = ARG_ERR
       errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
       return
     end if
 
-    if ( present(column_names) ) column_names = cells(1,:)
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
 
     select rank(into)
       rank(1)
@@ -1613,22 +1358,17 @@ submodule (io_fortran_lib) io_text
                    "one-dimensional array. Try reading into a two-dimensional array instead."
           return
         end if
-      rank(2)
-        continue
-    end select
 
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_i8(text_file%buf(:text_file%n), cells, skip, nrows, 1, fmt, into, bad)
         end if
       rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_i8(text_file%buf(:text_file%n), cells, skip, nrows, ncols, fmt, into, bad)
         end if
     end select
 
@@ -1636,60 +1376,12 @@ submodule (io_fortran_lib) io_text
       stat = ALLOC_ERR; return
     end if
 
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
     end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, fmt, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, fmt, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, fmt, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, fmt, stat=cell_stat)
-        end if
-    end select
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
   end procedure from_text_i8
 
-
-  pure subroutine report_cells(file, cells, cell_stat, stat, errmsg)
-    character(len=*), intent(in)    :: file
-    type(String),     intent(in)    :: cells(:,:)
-    integer,          intent(in)    :: cell_stat(:,:)
-    integer,          intent(inout) :: stat
-    character(len=*), intent(inout) :: errmsg
-
-    integer :: location(2)
-
-    if ( all(cell_stat == 0) ) return
-
-    location = findloc(cell_stat /= 0, .true.)
-    stat     = READ_ERR
-    errmsg   = 'Error reading file "'//file//'". Invalid number "'//cells(location(1),location(2))%as_str()// &
-               '" at row '//str(location(1))//", column "//str(location(2))//"."
-  end subroutine report_cells
-
-  pure function is_blank(cells) result(blank)
-    type(String), intent(in) :: cells(:,:)
-    logical, allocatable     :: blank(:,:)
-
-    integer :: row, col
-
-    allocate( blank(size(cells, dim=1),size(cells, dim=2)) )
-
-    do col = 1, size(cells, dim=2)
-      do row = 1, size(cells, dim=1)
-        blank(row,col) = verify(cells(row,col)%buf(:cells(row,col)%n), SPACE//TAB//CR//LF) == 0
-      end do
-    end do
-  end function is_blank
 end submodule io_text

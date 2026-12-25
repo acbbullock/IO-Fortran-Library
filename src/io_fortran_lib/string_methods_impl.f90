@@ -7,7 +7,7 @@ submodule (io_fortran_lib) io_string_methods
   implicit none (type, external)
 
   integer, parameter :: ENDS_COLUMN = 1, ENDS_ROW = 2, ENDS_FILE = 3 ! What ended a cell
-  integer, parameter :: ROW_BLOCK = 128                               ! Rows read_cells fills at a time
+  integer, parameter :: ROW_BLOCK = 128                               ! Rows read_file fills at a time
 
   type :: cell_bounds
     integer(i64) :: l = 1_i64, r = 0_i64, tail_l = 1_i64, tail_r = 0_i64
@@ -156,23 +156,15 @@ submodule (io_fortran_lib) io_string_methods
   end procedure push_string
 
   module procedure read_file
-    call read_cells(self, file, .false., cell_array, row_separator, column_separator, stat, errmsg, format)
-  end procedure read_file
-
-  module procedure read_cells
-    character(len=:), allocatable :: ext
-
     character(len=:), pointer :: errmsg_
     integer, pointer :: stat_
 
     character(len=1024), target :: dummy_msg
     integer,          target :: dummy_stat
 
-    integer(i64) :: file_length
-    integer      :: file_unit
-    logical      :: exists
-
-    ext = ext_of(file)
+    character(len=:), allocatable :: row_separator_, column_separator_
+    type(cell_table)              :: cells
+    integer                       :: block_start, row, col
 
     if ( .not. present(stat) ) then
       stat_ => dummy_stat
@@ -188,90 +180,9 @@ submodule (io_fortran_lib) io_string_methods
 
     stat_=0; errmsg_=EMPTY_STR
 
-    if ( format_of(file, format) /= "text" ) then
-      stat_   = ARG_ERR
-      errmsg_ = 'Error reading file "'//file//'" with extension "'//ext//'". To use read_file, the data to '// &
-                "be read into a String must be formatted as text with one of the following file extensions: "// &
-                join(TEXT_EXT)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    inquire(file=file, exist=exists, iostat=stat_, iomsg=errmsg_)
+    call load_file(self%buf, self%n, file, format_of(file, format), stat_, errmsg_)
 
     if ( stat_ /= 0 ) then
-      stat_ = READ_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    file_unit = input_unit
-
-    if ( exists ) then
-      open( newunit=file_unit, file=file, status="old", form="unformatted", &
-            action="read", access="stream", position="rewind", iostat=stat_, iomsg=errmsg_ )
-    else
-      stat_   = READ_ERR
-      errmsg_ = 'Error reading file "'//file//'". No such file exists.'
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    if ( stat_ /= 0 ) then
-      stat_ = READ_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    inquire(file=file, size=file_length, iostat=stat_, iomsg=errmsg_)
-
-    if ( stat_ /= 0 ) then
-      stat_ = READ_ERR
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    if ( file_length == 0_i64 ) then
-      stat_   = READ_ERR
-      errmsg_ = 'Error reading file "'//file//'". File is empty.'
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    if ( allocated(self%buf) ) deallocate(self%buf, stat=stat_, errmsg=errmsg_)
-
-    if ( stat_ /= 0 ) then
-      stat_ = ALLOC_ERR
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    allocate( character(len=file_length) :: self%buf, stat=stat_, errmsg=errmsg_ )
-    self%n = file_length
-
-    if ( stat_ /= 0 ) then
-      stat_ = ALLOC_ERR
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    read(unit=file_unit, iostat=stat_, iomsg=errmsg_) self%buf(:self%n)
-
-    if ( stat_ /= 0 ) then
-      stat_ = READ_ERR
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    close(unit=file_unit, iostat=stat_, iomsg=errmsg_)
-
-    if ( stat_ /= 0 ) then
-      stat_ = READ_ERR
       call stop_if_unhandled(stat_, errmsg_, present(stat))
       return
     end if
@@ -281,149 +192,66 @@ submodule (io_fortran_lib) io_string_methods
                                                       file//'" without a cell array output. Ignoring argument...'
       if ( present(column_separator) ) write(*,"(a)") LF//'WARNING: Column separator was provided for read of file "'//&
                                                       file//'" without a cell array output. Ignoring argument...'
+      return
+    end if
+
+    row_separator_    = optval(row_separator, LINE_FEED)
+    column_separator_ = optval(column_separator, default_delim(file, LOCALES(1)))
+
+    if ( len(row_separator_) == 0 ) then
+      stat_   = ARG_ERR
+      errmsg_ = 'Error: Cannot populate a cell array with the contents of file "'//file//'" '// &
+                "using an empty row separator."
+    else if ( len(column_separator_) == 0 ) then
+      stat_   = ARG_ERR
+      errmsg_ = 'Error: Cannot populate a cell array with the contents of file "'//file//'" '// &
+                "using an empty column separator."
+    else
+      call locate_cells(self%buf(:self%n), file, row_separator_, column_separator_, .false., cells, stat_, errmsg_)
+    end if
+
+    if ( stat_ == 0 ) then
+      allocate( cell_array(cells%nrows,cells%ncols), stat=stat_, errmsg=errmsg_ )
+      if ( stat_ /= 0 ) stat_ = ALLOC_ERR
+    end if
+
+    if ( stat_ /= 0 ) then
       call stop_if_unhandled(stat_, errmsg_, present(stat))
       return
     end if
 
-    if ( present(row_separator) ) then
-      if ( len(row_separator) == 0 ) then
-        stat_   = ARG_ERR
-        errmsg_ = 'Error: Cannot populate a cell array with the contents of file "'//file//'" '// &
-                  "using an empty row separator."
-        call stop_if_unhandled(stat_, errmsg_, present(stat))
-        return
-      end if
-    end if
-
-    if ( present(column_separator) ) then
-      if ( len(column_separator) == 0 ) then
-        stat_   = ARG_ERR
-        errmsg_ = 'Error: Cannot populate a cell array with the contents of file "'//file//'" '// &
-                  "using an empty column separator."
-        call stop_if_unhandled(stat_, errmsg_, present(stat))
-        return
-      end if
-    end if
-
-    cell_block: block
-      character(len=:), allocatable :: row_separator_, column_separator_
-
-      type(cell_bounds)         :: cell
-      integer(i64), allocatable :: first(:), final(:)
-      integer(i64)              :: last, pos, start, k
-      integer                   :: nrows, ncols, row, col, block_start
-      logical                   :: strip_cr
-
-      row_separator_ = optval(row_separator, LINE_FEED)
-
-      column_separator_ = optval(column_separator, default_delim(file, LOCALES(1)))
-
-      strip_cr = (row_separator_ == LF)
-      last     = end_of_data(self%buf(:self%n), row_separator_, strip_cr)
-
-      if ( last < 1_i64 ) then
-        stat_   = READ_ERR
-        errmsg_ = 'Error reading file "'//file//'". File has no data.'
-        call stop_if_unhandled(stat_, errmsg_, present(stat))
-        return
-      end if
-
-      ! One pass over the text finds every cell. Cell k, in row-major order, is self%buf(first(k):final(k)), or, if
-      ! it is quoted, starts at -first(k) and is scanned again. A short row is padded with empty cells.
-      nrows = 1; ncols = 0; row = 1; col = 1; pos = 1_i64; k = 0_i64
-
-      find_cells: do
-        start = pos
-        call scan_cell(self%buf(:self%n), last, pos, row_separator_, column_separator_, strip_cr, pairs, cell, stat_)
-
-        if ( stat_ /= 0 ) then
-          errmsg_ = 'Error reading file "'//file//'". Quote in row '//str(row)//", column "//str(col)// &
-                    " is not closed."
-          call stop_if_unhandled(stat_, errmsg_, present(stat))
-          return
-        end if
-
-        if ( (row == 1) .or. (col <= ncols) ) then
-          call reserve(first, final, k + 1_i64 + max(ncols - col, 0), stat_, errmsg_)   ! The rest of the row, too
-
-          if ( stat_ /= 0 ) then
-            stat_ = ALLOC_ERR
-            call stop_if_unhandled(stat_, errmsg_, present(stat))
-            return
-          end if
-
-          k = k + 1_i64
-
-          if ( cell%quoted ) then
-            first(k) = -start; final(k) = 0_i64
-          else
-            first(k) = cell%l; final(k) = cell%r
-          end if
-        end if
-
-        if ( cell%ends == ENDS_COLUMN ) then
-          col = col + 1; cycle find_cells
-        end if
-
-        if ( row == 1 ) ncols = col
-
-        if ( col > ncols ) then
-          stat_   = READ_ERR
-          errmsg_ = 'Error reading file "'//file//'". Row '//str(row)//" has "//str(col)// &
-                    " columns, but the first row has "//str(ncols)//"."
-          call stop_if_unhandled(stat_, errmsg_, present(stat))
-          return
-        end if
-
-        first(k+1_i64:k+ncols-col) = 1_i64; final(k+1_i64:k+ncols-col) = 0_i64   ! Empty cells
-        k = k + (ncols - col)
-
-        if ( cell%ends == ENDS_FILE ) exit find_cells
-
-        row = row + 1; col = 1
-      end do find_cells
-
-      nrows = row
-
-      allocate( cell_array(nrows,ncols), stat=stat_, errmsg=errmsg_ )
-
-      if ( stat_ /= 0 ) then
-        stat_ = ALLOC_ERR
-        call stop_if_unhandled(stat_, errmsg_, present(stat))
-        return
-      end if
-
-      ! Filled a block of rows at a time, by column in each block, so that the text being copied stays in cache and
-      ! the cells lie in memory close to array element order, which makes deallocating them faster
-      do block_start = 1, nrows, ROW_BLOCK
-        do col = 1, ncols
-          do row = block_start, min(block_start + ROW_BLOCK - 1, nrows)
-            k = int(row - 1, i64)*int(ncols, i64) + int(col, i64)
-
-            if ( first(k) > 0_i64 ) then   ! Faster with flang than assigning to the unallocated cell
-              allocate( character(len=max(final(k) - first(k) + 1_i64, 0_i64)) :: cell_array(row,col)%buf )
-              cell_array(row,col)%buf(:) = self%buf(first(k):final(k))
-            else
-              pos = -first(k)
-              call scan_cell(self%buf(:self%n), last, pos, row_separator_, column_separator_, strip_cr, pairs, &
-                             cell, stat_)
-
-              if ( cell%escaped ) then
-                call set_text(cell_array(row,col), without_escapes(self%buf(cell%l:cell%r)), &
-                              self%buf(cell%tail_l:cell%tail_r))
-              else
-                call set_text(cell_array(row,col), self%buf(cell%l:cell%r), self%buf(cell%tail_l:cell%tail_r))
-              end if
-            end if
-
-            cell_array(row,col)%n = len(cell_array(row,col)%buf, kind=i64)
-          end do
+    ! Filled a block of rows at a time, by column in each block, so that the text being copied stays in cache and
+    ! the cells lie in memory close to array element order, which makes deallocating them faster
+    do block_start = 1, cells%nrows, ROW_BLOCK
+      do col = 1, cells%ncols
+        do row = block_start, min(block_start + ROW_BLOCK - 1, cells%nrows)
+          call get_cell(self%buf(:self%n), cells, row, col, cell_array(row,col))
         end do
       end do
-    end block cell_block
+    end do
+  end procedure read_file
 
-    call stop_if_unhandled(stat_, errmsg_, present(stat))
-  end procedure read_cells
+  module procedure find_cells
+    call load_file(self%buf, self%n, file, "text", stat, errmsg)
+    if ( stat == 0 ) call locate_cells(self%buf(:self%n), file, LF, column_separator, pairs, cells, stat, errmsg)
+  end procedure find_cells
+
+  module procedure get_cell
+    integer(i64) :: k, l, r
+
+    k = int(row - 1, i64)*int(cells%ncols, i64) + int(col, i64)
+    l = cells%first(k); r = cells%final(k)
+
+    if ( allocated(cell%buf) ) deallocate(cell%buf)
+
+    if ( l > 0_i64 ) then
+      allocate( character(len=max(r - l + 1_i64, 0_i64)) :: cell%buf )   ! Faster with flang than assigning
+      cell%buf(:) = text(l:r)
+      cell%n      = len(cell%buf, kind=i64)
+    else
+      call unquote(text(-l:r), cell)
+    end if
+  end procedure get_cell
 
   module procedure replace_ch_copy
     if ( self%len64() < 1_i64 ) then
@@ -852,6 +680,163 @@ submodule (io_fortran_lib) io_string_methods
   end procedure write_string
 
   ! Delimited text ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+  subroutine load_file(text, length, file, format, status, message)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Reads a whole text file into `text`, which it leaves as it was if the file can't be opened or is empty.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=:), allocatable, intent(inout) :: text
+    integer(i64),                  intent(inout) :: length
+    character(len=*),              intent(in)    :: file, format
+    integer,                       intent(out)   :: status
+    character(len=*),              intent(inout) :: message
+
+    integer(i64) :: file_length
+    integer      :: file_unit
+    logical      :: exists
+
+    if ( format /= "text" ) then
+      status  = ARG_ERR
+      message = 'Error reading file "'//file//'" with extension "'//ext_of(file)//'". To use read_file, the data '// &
+                "to be read into a String must be formatted as text with one of the following file extensions: "// &
+                join(TEXT_EXT)
+      return
+    end if
+
+    inquire(file=file, exist=exists, iostat=status, iomsg=message)
+
+    if ( status /= 0 ) then
+      status = READ_ERR; return
+    end if
+
+    if ( .not. exists ) then
+      status  = READ_ERR
+      message = 'Error reading file "'//file//'". No such file exists.'
+      return
+    end if
+
+    open( newunit=file_unit, file=file, status="old", form="unformatted", &
+          action="read", access="stream", position="rewind", iostat=status, iomsg=message )
+
+    if ( status /= 0 ) then
+      status = READ_ERR; return
+    end if
+
+    inquire(file=file, size=file_length, iostat=status, iomsg=message)
+
+    if ( status /= 0 ) then
+      status = READ_ERR
+      call close_quietly(file_unit)
+      return
+    end if
+
+    if ( file_length == 0_i64 ) then
+      status  = READ_ERR
+      message = 'Error reading file "'//file//'". File is empty.'
+      call close_quietly(file_unit)
+      return
+    end if
+
+    if ( allocated(text) ) deallocate(text)
+    length = 0_i64
+    allocate( character(len=file_length) :: text, stat=status, errmsg=message )
+
+    if ( status /= 0 ) then
+      status = ALLOC_ERR
+      call close_quietly(file_unit)
+      return
+    end if
+
+    length = file_length
+    read(unit=file_unit, iostat=status, iomsg=message) text(:)
+
+    if ( status /= 0 ) then
+      status = READ_ERR
+      call close_quietly(file_unit)
+      return
+    end if
+
+    close(unit=file_unit, iostat=status, iomsg=message)
+    if ( status /= 0 ) status = READ_ERR
+  end subroutine load_file
+
+  subroutine locate_cells(text, file, row_sep, col_sep, pairs, cells, status, message)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds every cell of `text`, which was read from `file`, in one pass. A short row is padded with empty cells.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)    :: text, file, row_sep, col_sep
+    logical,          intent(in)    :: pairs
+    type(cell_table), intent(out)   :: cells
+    integer,          intent(out)   :: status
+    character(len=*), intent(inout) :: message
+
+    type(cell_bounds) :: cell
+    integer(i64)      :: last, pos, start, k
+    integer           :: ncols, row, col
+    logical           :: strip_cr
+
+    status   = 0
+    strip_cr = (row_sep == LF)
+    last     = end_of_data(text, row_sep, strip_cr)
+
+    if ( last < 1_i64 ) then
+      status  = READ_ERR
+      message = 'Error reading file "'//file//'". File has no data.'
+      return
+    end if
+
+    ncols = 0; row = 1; col = 1; pos = 1_i64; k = 0_i64
+
+    do
+      start = pos
+      call scan_cell(text, last, pos, row_sep, col_sep, strip_cr, pairs, cell, status)
+
+      if ( status /= 0 ) then
+        message = 'Error reading file "'//file//'". Quote in row '//str(row)//", column "//str(col)// &
+                  " is not closed."
+        return
+      end if
+
+      if ( (row == 1) .or. (col == 1) ) then   ! After the first row, for the whole row at once
+        call reserve(cells%first, cells%final, k + int(max(ncols, 1), i64), status, message)
+
+        if ( status /= 0 ) then
+          status = ALLOC_ERR; return
+        end if
+      end if
+
+      if ( (row == 1) .or. (col <= ncols) ) then
+        k = k + 1_i64
+        cells%first(k) = cell%l; cells%final(k) = cell%r
+
+        if ( cell%escaped .or. (cell%tail_l <= cell%tail_r) ) then
+          cells%first(k) = -start; cells%final(k) = cell%tail_r
+        end if
+      end if
+
+      if ( cell%ends == ENDS_COLUMN ) then
+        col = col + 1; cycle
+      end if
+
+      if ( row == 1 ) ncols = col
+
+      if ( col > ncols ) then
+        status  = READ_ERR
+        message = 'Error reading file "'//file//'". Row '//str(row)//" has "//str(col)// &
+                  " columns, but the first row has "//str(ncols)//"."
+        return
+      end if
+
+      cells%first(k+1_i64:k+ncols-col) = 1_i64; cells%final(k+1_i64:k+ncols-col) = 0_i64   ! Empty cells
+      k = k + (ncols - col)
+
+      if ( cell%ends == ENDS_FILE ) exit
+
+      row = row + 1; col = 1
+    end do
+
+    cells%nrows = row; cells%ncols = ncols
+  end subroutine locate_cells
+
   pure function end_of_data(text, row_sep, strip_cr) result(last)
     !-------------------------------------------------------------------------------------------------------------------
     !! Returns the position of the last character of `text` that is not part of a trailing row separator.
@@ -888,12 +873,13 @@ submodule (io_fortran_lib) io_string_methods
     type(cell_bounds), intent(out)   :: cell
     integer,           intent(out)   :: status
 
-    character(len=1) :: col_first, row_first
-    integer(i64)     :: i, start, finish, col_len, row_len
+    integer      :: code, col_first, row_first
+    integer(i64) :: i, start, finish, col_len, row_len
+    logical      :: found
 
     status = 0
     col_len = len(col_sep, kind=i64); row_len = len(row_sep, kind=i64)
-    col_first = col_sep(1:1); row_first = row_sep(1:1)
+    col_first = iachar(col_sep(1:1)); row_first = iachar(row_sep(1:1))
 
     if ( pos <= last ) then
       if ( text(pos:pos) == QQUOTE ) then
@@ -928,20 +914,24 @@ submodule (io_fortran_lib) io_string_methods
       if ( text(pos:pos) == "(" ) i = pos + index(text(pos:last), ")", kind=i64)
     end if
 
-    do while ( i <= last )
-      if ( text(i:i) == col_first ) then
-        if ( i + col_len - 1_i64 <= last ) then
-          if ( text(i:i+col_len-1_i64) == col_sep ) then
-            cell%ends = ENDS_COLUMN; finish = i - 1_i64; pos = i + col_len; exit
-          end if
+    do while ( i <= last )   ! Only a separator of several characters is compared as text, which is slower
+      code = iachar(text(i:i))
+
+      if ( code == col_first ) then
+        found = (col_len == 1_i64)
+        if ( (.not. found) .and. (i + col_len - 1_i64 <= last) ) found = (text(i:i+col_len-1_i64) == col_sep)
+
+        if ( found ) then
+          cell%ends = ENDS_COLUMN; finish = i - 1_i64; pos = i + col_len; exit
         end if
       end if
 
-      if ( text(i:i) == row_first ) then
-        if ( i + row_len - 1_i64 <= last ) then
-          if ( text(i:i+row_len-1_i64) == row_sep ) then
-            cell%ends = ENDS_ROW; finish = i - 1_i64; pos = i + row_len; exit
-          end if
+      if ( code == row_first ) then
+        found = (row_len == 1_i64)
+        if ( (.not. found) .and. (i + row_len - 1_i64 <= last) ) found = (text(i:i+row_len-1_i64) == row_sep)
+
+        if ( found ) then
+          cell%ends = ENDS_ROW; finish = i - 1_i64; pos = i + row_len; exit
         end if
       end if
 
@@ -991,25 +981,41 @@ submodule (io_fortran_lib) io_string_methods
     call move_alloc(grown, final)
   end subroutine reserve
 
-  pure function without_escapes(text) result(plain)
-    character(len=*), intent(in)  :: text
-    character(len=:), allocatable :: plain
+  pure subroutine unquote(raw, cell)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Sets `cell` to the text of a quoted cell: what is between its quotes, with two double quotes there standing for
+    !! one, then any text after the closing quote. `scan_cell` has checked that there is a closing quote.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=*), intent(in)    :: raw
+    type(String),     intent(inout) :: cell
 
-    integer(i64) :: i, o, n
+    integer(i64) :: i, n, length
+    logical      :: open
 
-    n = len(text, kind=i64)
-    allocate( character(len=n) :: plain )
+    if ( allocated(cell%buf) ) deallocate(cell%buf)
 
-    i = 1_i64; o = 0_i64
+    n = len(raw, kind=i64)
+    allocate( character(len=n) :: cell%buf )
+
+    i = 2_i64; length = 0_i64; open = .true.
 
     do while ( i <= n )
-      o = o + 1_i64; plain(o:o) = text(i:i)
-      if ( text(i:i) == QQUOTE ) i = i + 1_i64
+      if ( open .and. (raw(i:i) == QQUOTE) ) then
+        i = i + 1_i64
+        if ( i > n ) exit
+
+        if ( raw(i:i) /= QQUOTE ) then
+          open = .false.; cycle
+        end if
+      end if
+
+      length = length + 1_i64
+      cell%buf(length:length) = raw(i:i)
       i = i + 1_i64
     end do
 
-    plain = plain(:o)
-  end function without_escapes
+    cell%n = length
+  end subroutine unquote
 
   pure function needs_quotes(text, special, pairs) result(needed)
     character(len=*), intent(in) :: text
