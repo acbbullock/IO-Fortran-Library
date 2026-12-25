@@ -48,6 +48,7 @@ contains
     call suite%group("npz")
     call suite%add("npz_round_trip", npz_round_trip)
     call suite%add("npz_replace", npz_replace)
+    call suite%add("npz_many_arrays", npz_many_arrays)
     call suite%add("npz_crc", npz_crc)
     call suite%add("npz_read_numpy", npz_read_numpy)
     call suite%add("npz_only_array", npz_only_array)
@@ -198,6 +199,66 @@ contains
     call expect_identical(b, [(real(k, real64), k=1,50)], "The new b.")
     call expect_identical(c, [30.0_real64], "c is unchanged.")
   end subroutine npz_replace
+
+  subroutine npz_many_arrays()
+    !! Replaces an array and adds one in an archive of 65,000 empty files. The list of files was once on the stack with
+    !! ifx, which is too small for this many, and the time to write the directory grew with the square of their number.
+    integer, parameter :: N = 65000, LOCAL_SIZE = 40, CENTRAL_SIZE = 56
+
+    character(len=:), allocatable :: text, file
+    type(String),     allocatable :: names(:)
+    real(real64),     allocatable :: x(:)
+    character(len=10)             :: name
+    integer                       :: i, p, st
+
+    allocate( character(len=N*(LOCAL_SIZE+CENTRAL_SIZE)+22) :: text )
+
+    do i = 1, N
+      write(name, "(a,i5.5,a)") "e", i, ".npy"
+      p = LOCAL_SIZE*(i-1)
+      text(p+1:p+LOCAL_SIZE) = "PK"//achar(3)//achar(4)//le(20, 2)//le(0, 6)//le(33, 2)//le(0, 12)//le(10, 4)//name
+      p = N*LOCAL_SIZE + CENTRAL_SIZE*(i-1)
+      text(p+1:p+CENTRAL_SIZE) = "PK"//achar(1)//achar(2)//le(20, 2)//le(20, 2)//le(0, 6)//le(33, 2)//le(0, 12)// &
+                                 le(10, 4)//le(0, 10)//le(LOCAL_SIZE*(i-1), 4)//name
+    end do
+    p = N*(LOCAL_SIZE+CENTRAL_SIZE)
+    text(p+1:) = "PK"//achar(5)//achar(6)//le(0, 4)//le(N, 2)//le(N, 2)//le(N*CENTRAL_SIZE, 4)//le(N*LOCAL_SIZE, 4)// &
+                 le(0, 2)
+
+    file = scratch()//".npz"
+    call write_raw(file, text)
+
+    call to_file([1.5_real64], file, name="e00007", stat=st)
+    call expect_equal(st, 0, "Replacing an array.")
+    call to_file([2.5_real64, 3.5_real64], file, name="new", stat=st)
+    call expect_equal(st, 0, "Adding an array.")
+
+    call npz_names(file, names)
+    call expect_equal(size(names), N+1, "The number of arrays.")
+    if ( size(names) /= N+1 ) return
+    call expect_equal(names(6)%as_str(), "e00006", "The array before the one replaced.")
+    call expect_equal(names(7)%as_str(), "e00008", "The array after the one replaced.")
+    call expect_equal(names(N-1)%as_str(), "e65000", "The last array of the old archive.")
+    call expect_equal(names(N)%as_str(), "e00007", "The array replaced.")
+
+    call from_file(file, into=x, name="e00007")
+    call expect_identical(x, [1.5_real64], "The array replaced.")
+    call from_file(file, into=x, name="new")
+    call expect_identical(x, [2.5_real64, 3.5_real64], "The array added.")
+  end subroutine npz_many_arrays
+
+  pure function le(n, width) result(bytes)
+    !! Returns `n` as a `width`-byte little-endian integer.
+    integer, intent(in)  :: n, width
+    character(len=width) :: bytes
+
+    integer :: i
+
+    bytes = repeat(achar(0), width)
+    do i = 1, min(width, 4)
+      bytes(i:i) = achar(ibits(n, 8*(i-1), 8))
+    end do
+  end function le
 
   subroutine npz_crc()
     !! The CRC-32 stored for an array is that of the same array as a .npy file, for sizes that fill whole 8-byte steps
