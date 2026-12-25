@@ -2,10 +2,10 @@ module string_cases
   !---------------------------------------------------------------------------------------------------------------------
   !! The `String` type: comparison, counting, `join`, `trim`, `echo`, repetition, and `push`.
   !---------------------------------------------------------------------------------------------------------------------
-  use, intrinsic :: iso_fortran_env, only: int64
-  use io_fortran_lib, only: String, str, join, split, echo, IOFL_LF, IOFL_CR, IOFL_TAB, operator(==), operator(/=), &
-                            operator(**), operator(+)
-  use test_support, only: test_suite, check, expect_equal, scratch, write_raw
+  use, intrinsic :: iso_fortran_env, only: int64, real64
+  use io_fortran_lib, only: String, str, join, split, echo, to_file, IOFL_LF, IOFL_CR, IOFL_TAB, IOFL_WRITE_ERR, &
+                            operator(==), operator(/=), operator(**), operator(+)
+  use test_support, only: test_suite, check, expect_equal, scratch, write_raw, read_raw
   implicit none (type, external)
   private
 
@@ -27,8 +27,13 @@ contains
     call suite%add("join_no_tokens", join_no_tokens)
     call suite%add("join_unallocated_tokens", join_unallocated_tokens)
     call suite%add("trim_whitespace", trim_whitespace)
+    call suite%add("replace_edge_cases", replace_edge_cases)
+    call suite%add("methods_on_long_text", methods_on_long_text)
     call suite%add("echo_blank_line", echo_blank_line)
     call suite%add("echo_unallocated", echo_unallocated)
+    call suite%add("echo_append", echo_append)
+    call suite%add("write_full_disk", write_full_disk, runtime_leaks=.true.)
+    call suite%add("write_null_device", write_null_device)
     call suite%add("repeat_negative", repeat_negative)
     call suite%add("push_then_everything", push_then_everything)
     call suite%add("push_cast_number", push_cast_number)
@@ -151,7 +156,74 @@ contains
     s = String(IOFL_TAB//IOFL_LF//"  ")
     r = s%trim()
     call expect_equal(r%len(), 0, "All whitespace trims to empty.")
+    call s%trim_inplace()
+    call check(s == r, "The inplace form should agree for whitespace only.")
+    s = String(achar(8)//achar(11)//"x"//achar(12)//achar(14)//achar(12))
+    r = s%trim()
+    call check(r%as_str() == achar(8)//achar(11)//"x"//achar(12)//achar(14), &
+               "Only codes 9 to 13 and the space are whitespace.")
   end subroutine trim_whitespace
+
+  subroutine replace_edge_cases()
+    !! Matches that overlap, touch, or are at the ends, from both directions, and text that has no matches.
+    call expect_replaced("aaa", "aa", "b", "ba", "ab")
+    call expect_replaced("ababa", "aba", "-", "-ba", "ab-")
+    call expect_replaced("a,b,,c", ",", "; ", "a; b; ; c", "a; b; ; c")
+    call expect_replaced(",,", ",", "", "", "")
+    call expect_replaced("x--y--", "--", "", "xy", "xy")
+    call expect_replaced("abc", "abc", "a longer text", "a longer text", "a longer text")
+    call expect_replaced("abc", "d", "x", "abc", "abc")
+    call expect_replaced("abab", "abb", "x", "abab", "abab")
+    call expect_replaced("abc", "", "x", "abc", "abc")
+    call expect_replaced("ab", "abc", "x", "ab", "ab")
+    call expect_replaced("", "a", "x", "", "")
+  end subroutine replace_edge_cases
+
+  subroutine expect_replaced(text, match, substring, forward, backward)
+    character(len=*), intent(in) :: text, match, substring, forward, backward
+
+    type(String) :: s, r
+
+    s = String(text)
+    r = s%replace(match, substring)
+    call expect_equal(r%as_str(), forward, 'Replacing "'//match//'" in "'//text//'".')
+    r = s%replace(String(match), String(substring), back=.true.)
+    call expect_equal(r%as_str(), backward, 'Replacing "'//match//'" in "'//text//'" from the end.')
+
+    r = s
+    call r%replace_inplace(match, String(substring))
+    call expect_equal(r%as_str(), forward, 'Replacing "'//match//'" in place.')
+    call s%replace_inplace(String(match), substring, back=.true.)
+    call expect_equal(s%as_str(), backward, 'Replacing "'//match//'" in place from the end.')
+  end subroutine expect_replaced
+
+  subroutine methods_on_long_text()
+    !! Text longer than the usual 8 MiB stack. The results of these methods were once on the stack with ifx and flang.
+    character(len=10000) :: block
+    type(String)         :: s, r
+    integer              :: i
+
+    do i = 1, len(block), 4
+      block(i:i+3) = " ab,"
+    end do
+
+    do i = 1, 1000
+      call s%push(block)
+    end do
+
+    r = s%to_upper()
+    call expect_equal(r%count(" AB,"), 2500000, "to_upper.")
+    r = r%to_lower()
+    call check(r == s, "to_lower.")
+    r = s%trim()
+    call expect_equal(r%len(), 9999999, "trim.")
+    r = s%trim(" ,")
+    call expect_equal(r%len(), 9999998, "trim with chars.")
+    r = s%replace(",", "; ")
+    call expect_equal(r%len(), 12500000, "replace.")
+    call r%replace_inplace("; ", ",", back=.true.)
+    call check(r == s, "replace_inplace with back.")
+  end subroutine methods_on_long_text
 
   subroutine echo_blank_line()
     character(len=:), allocatable :: file
@@ -169,6 +241,90 @@ contains
     call s%read_file(file//"_out.log")
     call check(s%as_str() == "a"//IOFL_LF//IOFL_LF//"b"//IOFL_LF, "The blank line should be in the file.")
   end subroutine echo_blank_line
+
+  subroutine echo_append()
+    !! With and without `append`, for a new file and one that exists.
+    character(len=:), allocatable :: file
+
+    file = scratch()//"_out.log"
+    call echo("first", file, append=.false.)
+    call check(read_raw(file) == "first"//IOFL_LF, "append=.false. should make a new file.")
+    call echo("a", file, append=.false.)
+    call check(read_raw(file) == "a"//IOFL_LF, "append=.false. should replace the file.")
+    call echo(String("b"), file, terminator=";")
+    call echo("c", file, append=.true., terminator="")
+    call check(read_raw(file) == "a"//IOFL_LF//"b;c", "Text should be added at the end.")
+
+    file = scratch()//"_new.log"
+    call echo("d", file, append=.true.)
+    call check(read_raw(file) == "d"//IOFL_LF, "append=.true. should make a new file.")
+  end subroutine echo_append
+
+  subroutine write_full_disk()
+    !! Linux has a device that is always full. gfortran and flang only report the error if the library asks for it, and
+    !! for gfortran that depends on whether the data fits in its buffer. If it does, gfortran never frees the buffer or
+    !! closes the file, which the library can't prevent.
+    integer, parameter :: sizes(3) = [1, 700, 40000]
+
+    integer :: i
+    logical :: exists
+
+    inquire(file="/dev/full", exist=exists)
+    if ( .not. exists ) return
+
+    do i = 1, size(sizes)
+      call write_everything("/dev/full", sizes(i), IOFL_WRITE_ERR, "A full disk, with size "//str(sizes(i)))
+    end do
+  end subroutine write_full_disk
+
+  subroutine write_null_device()
+    !! A device has no size, so looking for lost data must not report an error.
+    integer, parameter :: sizes(3) = [1, 700, 40000]
+
+    integer :: i
+    logical :: exists
+
+    inquire(file="/dev/null", exist=exists)
+    if ( .not. exists ) return
+
+    do i = 1, size(sizes)
+      call write_everything("/dev/null", sizes(i), 0, "The null device, with size "//str(sizes(i)))
+    end do
+  end subroutine write_null_device
+
+  subroutine write_everything(file, n, expected, message)
+    !! Writes `n` numbers, or 8 characters for each, in every way that makes a new file or adds to one. Checks `stat`,
+    !! and whether `errmsg` is blank.
+    character(len=*), intent(in) :: file, message
+    integer,          intent(in) :: n, expected
+
+    character(len=512)        :: msg
+    integer                   :: st
+    real(real64), allocatable :: x(:)
+    type(String)              :: s, cells(1,1)
+
+    allocate( x(n), source=1.5_real64 ); cells = String(repeat("abcdefgh", n))
+
+    call to_file(x, file, format="text", stat=st, errmsg=msg); call check_error(": to_file, text")
+    call to_file(x, file, format="binary", stat=st, errmsg=msg); call check_error(": to_file, binary")
+    call to_file(x, file, format="npy", stat=st, errmsg=msg); call check_error(": to_file, npy")
+    call to_file(x > 0.0_real64, file, format="npy", stat=st, errmsg=msg); call check_error(": to_file, npy, logical")
+    call to_file(cells, file, format="text", stat=st, errmsg=msg); call check_error(": to_file, String")
+    call s%write_file(cells, file, format="text", stat=st, errmsg=msg); call check_error(": write_file")
+    call echo(cells(1,1), file, format="text", stat=st, errmsg=msg); call check_error(": echo")
+    call echo(cells(1,1), file, format="text", append=.false., stat=st, errmsg=msg)
+    call check_error(": echo, new file")
+
+  contains
+
+    subroutine check_error(what)
+      character(len=*), intent(in) :: what
+
+      call expect_equal(st, expected, message//what)
+      call check((len_trim(msg) == 0) .eqv. (expected == 0), message//what//": errmsg should say what went wrong.")
+      msg = "not set"
+    end subroutine check_error
+  end subroutine write_everything
 
   subroutine echo_unallocated()
     character(len=:), allocatable :: file

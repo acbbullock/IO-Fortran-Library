@@ -42,75 +42,78 @@ Run on:
 The files fit in the page cache, so the times are the CPU and memory work
 of each operation, not the disk's speed.
 
-The compilers were gfortran 16.2.1, ifx 2026.2.0 and flang 23.1.5, each
+The compilers were gfortran 16.2.1, ifx 2026.3.0 and flang 23.1.8, each
 with `-O2` through fpm 0.13 (`fpm run benchmark-compare --flag -O2`).
 
-The ratio of the library's time to plain Fortran's, in version 2.2 and
-in 2.3 (lower is better, and 1.0 is the same speed):
+The ratio of the library's time to plain Fortran's, in version 2.3 and
+in 2.4 (lower is better, and 1.0 is the same speed):
 
-| Operation | gfortran 2.2 | 2.3 | ifx 2.2 | 2.3 | flang 2.2 | 2.3 |
+| Operation | gfortran 2.3 | 2.4 | ifx 2.3 | 2.4 | flang 2.3 | 2.4 |
 |---|--:|--:|--:|--:|--:|--:|
-| Write a CSV file | 5.1 | **1.2** | 5.7 | **2.0** | 4.4 | **1.7** |
-| Read a CSV file | 2.8 | **1.9** | 3.6 | **1.5** | 2.1 | **1.3** |
-| Write a raw binary file | 5.1 | **1.0** | 1.0 | 1.0 | 1.2 | 0.8 |
-| Read a raw binary file | 2.9 | **1.0** | 1.0 | 1.0 | 1.0 | 1.0 |
-| Write a `.npy` file | 5.6 | **1.0** | 1.0 | 1.2 | 0.9 | 0.8 |
-| Read a `.npy` file | 2.7 | **0.6** | 0.7 | 0.7 | 0.8 | 0.8 |
-| Write a `.npz` file | 12.2 | **2.0** | 7.8 | **3.0** | 3.8 | **1.6** |
-| Read a `.npz` file | 2.6 | **0.6** | 0.7 | 0.7 | 0.8 | 0.8 |
-| Numbers to text | 2.4 | **1.2** | 3.4 | **1.6** | 3.4 | **1.7** |
-| Text to numbers | 1.2 | 1.2 | 2.6 | **1.7** | 1.2 | 1.2 |
-| Split a CSV file into cells | 1.2 | 1.0 | 4.3 | 4.4 | 7.3 | **4.7** |
-| Build a string | 0.8 | 0.8 | 0.9 | 1.0 | 0.9 | 0.6 |
+| Write a CSV file | 1.2 | **0.16** | 1.8 | **0.30** | 1.6 | **0.24** |
+| Read a CSV file | 1.8 | **0.92** | 1.6 | **0.95** | 1.3 | 1.2 |
+| Write a raw binary file | 1.0 | 1.0 | 0.93 | 1.0 | 1.0 | 1.0 |
+| Read a raw binary file | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| Write a `.npy` file | 1.0 | 1.0 | 0.93 | 1.0 | 1.0 | 1.0 |
+| Read a `.npy` file | 0.65 | 0.65 | 0.73 | 0.72 | 0.83 | 0.83 |
+| Write a `.npz` file | 2.4 | 2.4 | 2.9 | 3.0 | 1.8 | 1.8 |
+| Read a `.npz` file | 0.66 | 0.66 | 0.75 | 0.75 | 0.82 | 0.83 |
+| Numbers to text | 1.2 | **0.15** | 1.7 | **0.54** | 1.7 | **0.47** |
+| Text to numbers | 1.2 | 1.1 | 1.7 | **1.3** | 1.2 | 1.3 |
+| Split a CSV file into cells | 1.0 | 1.1 | 4.3 | 4.4 | 4.6 | **3.6** |
+| Build a string | 1.2 | 1.2 | 0.87 | 1.0 | 0.52 | 0.52 |
 
-The 2.3 times, in milliseconds, as library / plain:
+The 2.4 times, in milliseconds, as library / plain:
 
 | Operation | gfortran | ifx | flang |
 |---|--:|--:|--:|
-| Write a CSV file | 370 / 302 | 386 / 197 | 413 / 244 |
-| Read a CSV file | 485 / 255 | 413 / 272 | 440 / 342 |
-| Write a raw binary file | 107 / 103 | 83 / 84 | 208 / 259 |
-| Read a raw binary file | 154 / 152 | 143 / 141 | 288 / 278 |
-| Write a `.npy` file | 106 / 103 | 100 / 84 | 213 / 259 |
-| Read a `.npy` file | 94 / 152 | 100 / 141 | 224 / 278 |
-| Write a `.npz` file | 208 / 103 | 249 / 84 | 403 / 259 |
-| Read a `.npz` file | 98 / 152 | 100 / 141 | 223 / 278 |
-| Numbers to text | 721 / 612 | 505 / 315 | 478 / 279 |
-| Text to numbers | 596 / 497 | 501 / 304 | 531 / 451 |
-| Split a CSV file into cells | 65 / 64 | 106 / 24 | 78 / 17 |
-| Build a string | 14 / 18 | 17 / 18 | 9 / 16 |
+| Write a CSV file | 54 / 339 | 63 / 213 | 62 / 260 |
+| Read a CSV file | 256 / 278 | 271 / 287 | 438 / 365 |
+| Write a raw binary file | 91 / 92 | 86 / 89 | 249 / 246 |
+| Read a raw binary file | 180 / 174 | 166 / 162 | 324 / 324 |
+| Write a `.npy` file | 91 / 92 | 85 / 89 | 246 / 246 |
+| Read a `.npy` file | 114 / 174 | 117 / 162 | 270 / 324 |
+| Write a `.npz` file | 219 / 92 | 265 / 89 | 446 / 246 |
+| Read a `.npz` file | 115 / 174 | 122 / 162 | 269 / 324 |
+| Numbers to text | 95 / 621 | 166 / 308 | 131 / 278 |
+| Text to numbers | 550 / 503 | 401 / 316 | 630 / 486 |
+| Split a CSV file into cells | 82 / 73 | 128 / 29 | 66 / 18 |
+| Build a string | 23 / 20 | 20 / 21 | 10 / 19 |
 
-The two versions were timed one after the other on the same machine,
-with nothing else running. Times vary by about 10% from run to run, so
-ratios within 0.1–0.2 of each other are the same.
+The two versions were timed in turn on the same machine, with nothing
+else running, and each time is the best of three such runs. Single runs
+vary by about 10%, and more for writing large files.
 
 What the numbers say:
-- **Binary and NumPy files are as fast as plain stream I/O** on all
-  three compilers. In 2.2, gfortran took 3–5× as long, because it moves
-  an array inside `select rank` one element at a time
-  ([#93](https://github.com/acbbullock/IO-Fortran-Library/issues/93)).
-  Reading is sometimes faster than the plain version, which reads into
-  an array it allocated beforehand.
-- **`.npz` writes cost 1.6–3× a plain write**, for the CRC-32 that a ZIP
-  archive needs, which is now computed eight bytes at a time
-  ([#94](https://github.com/acbbullock/IO-Fortran-Library/issues/94)).
-  Reading an array from an archive is as fast as reading a `.npy` file,
-  because the CRC isn't checked on read.
-- **Writing numbers as text costs 1.2–2× plain formatted output**, for
-  `to_file` and for `cast`
-  ([#91](https://github.com/acbbullock/IO-Fortran-Library/issues/91)).
-  Each number still goes to its own `String`, which plain Fortran doesn't
-  need.
-- **Reading a CSV file costs 1.3–1.9× a list-directed read**, which
-  reports neither where a bad value is nor reads empty cells as NaN
-  ([#92](https://github.com/acbbullock/IO-Fortran-Library/issues/92)).
-- **`read_file` matches splitting lines by hand with gfortran**, and takes
-  about 4.5× as long with ifx and flang. Most of that is allocating a
-  `String` for each cell, against the plain version's fixed-length
-  `character` array
+- **Writing numbers as text takes 0.15–0.54× as long as plain formatted
+  output**, for `to_file` and for `cast`. Since 2.4 the library finds the
+  digits itself, with integer arithmetic, and writes them straight to the
+  file's text
+  ([#115](https://github.com/acbbullock/IO-Fortran-Library/issues/115),
+  [#116](https://github.com/acbbullock/IO-Fortran-Library/issues/116)).
+- **Reading a CSV file takes 0.9–1.2× as long as a list-directed read**,
+  though the library also says where a bad value is and reads empty cells
+  as NaN. These numbers have 18 digits, which the library leaves to the
+  compiler's `read`. It reads most decimals of up to 15 digits itself, and
+  much faster: `from_file` gains up to 8 times over 2.3 for those
+  ([#114](https://github.com/acbbullock/IO-Fortran-Library/issues/114)).
+- **Binary and NumPy files are as fast as plain stream I/O** on all three
+  compilers. Reading is sometimes faster than the plain version, which
+  reads into an array it allocated beforehand.
+- **`.npz` writes cost 1.8–3× a plain write**, for the CRC-32 that a ZIP
+  archive needs. Reading an array from an archive is as fast as reading a
+  `.npy` file, because the CRC isn't checked on read.
+- **`read_file` takes about as long as splitting lines by hand with
+  gfortran**, and about 4× as long with ifx and flang. Most of that is
+  memory: each cell is a `String` with its own allocation, against the
+  plain version's fixed-length `character` array
   ([#95](https://github.com/acbbullock/IO-Fortran-Library/issues/95)).
-  `read_file` also handles quoted cells, `CR LF` line endings and rows of
-  different lengths, which the plain version doesn't.
+  How much of it a program notices depends on the memory it has used
+  before. If the process keeps its memory rather than returning it to the
+  system, 2.4 is about 1.25 times as fast as 2.3 here with gfortran and
+  ifx, where the table shows no gain. `read_file` also handles quoted
+  cells, `CR LF` line endings and rows of different lengths, which the
+  plain version doesn't.
 - **`String%push` matches a buffer you grow yourself.**
 
 ### Running it

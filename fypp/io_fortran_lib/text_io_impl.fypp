@@ -6,7 +6,7 @@ submodule (io_fortran_lib) io_text
   !! This submodule provides module procedure implementations for the **public interface** `echo` and the **private
   !! interfaces** `to_text` and `from_text`.
   !---------------------------------------------------------------------------------------------------------------------
-  use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_negative
   implicit none (type, external)
 
   ! Definitions and interfaces ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -17,22 +17,12 @@ submodule (io_fortran_lib) io_text
 
   ! Writing Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   module procedure echo_chars
-    character(len=:), allocatable :: ext
-
-    character(len=:), allocatable :: terminator_
-    character(len=:), pointer :: errmsg_
-    integer, pointer :: stat_
-    logical :: append_
-
+    character(len=:), pointer   :: errmsg_
+    integer,          pointer   :: stat_
     character(len=1024), target :: dummy_msg
-    integer,          target :: dummy_stat
-
-    logical :: exists
-    integer :: file_unit
-
-    exists=.false.; file_unit=0
-
-    ext = ext_of(file)
+    integer,             target :: dummy_stat
+    integer                     :: file_unit
+    integer(i64)                :: start
 
     if ( .not. present(stat) ) then
       stat_ => dummy_stat
@@ -50,680 +40,286 @@ submodule (io_fortran_lib) io_text
 
     if ( format_of(file, format) /= "text" ) then
       stat_   = ARG_ERR
-      errmsg_ = 'Error writing to file "'//file//'" due to unsupported file extension "'//ext//'". '// &
+      errmsg_ = 'Error writing to file "'//file//'" due to unsupported file extension "'//ext_of(file)//'". '// &
                 "Supported file extensions: "//join(TEXT_EXT)
       call stop_if_unhandled(stat_, errmsg_, present(stat))
       return
     end if
 
-    append_ = optval(append, APPEND_TO_FILE)
+    call open_file(file, merge("append ", "replace", optval(append, APPEND_TO_FILE)), file_unit, stat_, errmsg_)
 
-    terminator_ = optval(terminator, LINE_FEED)
+    if ( stat_ == 0 ) then
+      inquire(unit=file_unit, pos=start)
 
-    call find_file(file, "write", exists, stat_, errmsg_)
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat_, iomsg=errmsg_ )
-    else
-      if ( .not. append_ ) then
-        open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-              action="write", access="stream", iostat=stat_, iomsg=errmsg_ )
+      if ( present(terminator) ) then
+        write(unit=file_unit, iostat=stat_, iomsg=errmsg_) substring, terminator
       else
-        open( newunit=file_unit, file=file, status="old", form="unformatted", &
-              action="write", access="stream", position="append", iostat=stat_, iomsg=errmsg_ )
+        write(unit=file_unit, iostat=stat_, iomsg=errmsg_) substring, LINE_FEED
       end if
-    end if
 
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    write(unit=file_unit, iostat=stat_, iomsg=errmsg_) substring
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    write(unit=file_unit, iostat=stat_, iomsg=errmsg_) terminator_
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    close(unit=file_unit, iostat=stat_, iomsg=errmsg_)
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
+      call close_written(file_unit, stat_, errmsg_, file, start)
     end if
 
     call stop_if_unhandled(stat_, errmsg_, present(stat))
   end procedure echo_chars
 
   module procedure echo_string
-    character(len=:), allocatable :: ext
-
-    character(len=:), allocatable :: terminator_
-    character(len=:), pointer :: errmsg_
-    integer, pointer :: stat_
-    logical :: append_
-
-    character(len=1024), target :: dummy_msg
-    integer,          target :: dummy_stat
-
-    logical :: exists
-    integer :: file_unit
-
-    exists=.false.; file_unit=0
-
-    ext = ext_of(file)
-
-    if ( .not. present(stat) ) then
-      stat_ => dummy_stat
+    if ( allocated(substring%buf) ) then
+      call echo_chars(substring%buf(:substring%n), file, append, terminator, stat, errmsg, format)
     else
-      stat_ => stat
+      call echo_chars(EMPTY_STR, file, append, terminator, stat, errmsg, format)
     end if
-
-    if ( .not. present(errmsg) ) then
-      errmsg_ => dummy_msg
-    else
-      errmsg_ => errmsg
-    end if
-
-    stat_=0; errmsg_=EMPTY_STR
-
-    if ( format_of(file, format) /= "text" ) then
-      stat_   = ARG_ERR
-      errmsg_ = 'Error writing to file "'//file//'" due to unsupported file extension "'//ext//'". '// &
-                "Supported file extensions: "//join(TEXT_EXT)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    append_ = optval(append, APPEND_TO_FILE)
-
-    terminator_ = optval(terminator, LINE_FEED)
-
-    call find_file(file, "write", exists, stat_, errmsg_)
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    file_unit = output_unit
-
-    if ( .not. exists ) then
-      open( newunit=file_unit, file=file, status="new", form="unformatted", &
-            action="write", access="stream", iostat=stat_, iomsg=errmsg_ )
-    else
-      if ( .not. append_ ) then
-        open( newunit=file_unit, file=file, status="replace", form="unformatted", &
-              action="write", access="stream", iostat=stat_, iomsg=errmsg_ )
-      else
-        open( newunit=file_unit, file=file, status="old", form="unformatted", &
-              action="write", access="stream", position="append", iostat=stat_, iomsg=errmsg_ )
-      end if
-    end if
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    if ( allocated(substring%buf) ) write(unit=file_unit, iostat=stat_, iomsg=errmsg_) substring%buf(:substring%n)
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    write(unit=file_unit, iostat=stat_, iomsg=errmsg_) terminator_
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call close_quietly(file_unit)
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    close(unit=file_unit, iostat=stat_, iomsg=errmsg_)
-
-    if ( stat_ /= 0 ) then
-      stat_ = WRITE_ERR
-      call stop_if_unhandled(stat_, errmsg_, present(stat))
-      return
-    end if
-
-    call stop_if_unhandled(stat_, errmsg_, present(stat))
   end procedure echo_string
 
-#:for k, r in COMPLEX_KINDS
+#:for k, r in COMPLEX_KINDS + [(k, k) for k in REAL_KINDS + INT_KINDS]
+#:set is_complex = k.startswith("c")
+#:set is_int = k.startswith("i")
+#:set args = "fmt" if is_int else "locale, fmt, decimals"
 #:if k in QUAD_KINDS
 #ifdef IOFL_HAS_R128
 #:endif
   module procedure to_text_${k}$
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
+    integer, parameter :: PARTS = ${2 if is_complex else 1}$, MOST_CELLS = MOST_TEXTS/PARTS
 
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
+    type(cell_writer)         :: writer
+    character(len=TEXT_WIDTH) :: texts(MOST_TEXTS)
+    integer                   :: lengths(MOST_TEXTS)
+#:if is_int
+    integer(i64)              :: numbers(MOST_TEXTS)
+#:else
+    real(${r}$)                 :: numbers(MOST_TEXTS)
+#:endif
+#:if is_complex
+    character(len=2*TEXT_WIDTH+len(im)+8) :: cell
+    integer                   :: length
+    logical                   :: pair, plus
+#:endif
+    integer                   :: nrows, ncols, row, col, i, j, n
+    integer(i64)              :: written, total
+    logical                   :: check, ends_row, header_present
 
     select rank(x)
       rank(1); nrows = size(x); ncols = 1
       rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
     end select
 
+    total  = int(nrows, i64)*int(ncols, i64)
+    errmsg = EMPTY_STR
+
+    call open_writer(writer, file, delim, ${".true." if is_complex else ".false."}$, &
+                     (total + ncols)*(TEXT_WIDTH*PARTS + len(delim)))
+
+    header_present = .false.
     if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
 
     if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
-    end if
-
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
-
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals, im)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals, im)
-        end do
-    end select
-
-    call write_cells(text_file, .true., cells, file, NL, delim, .false., stat, errmsg, "text")
-  end procedure to_text_${k}$
-#:if k in QUAD_KINDS
-#endif
-#:endif
-
-#:endfor
-
-#:for k in REAL_KINDS
-#:if k in QUAD_KINDS
-#ifdef IOFL_HAS_R128
-#:endif
-  module procedure to_text_${k}$
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
-
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
-
-    select rank(x)
-      rank(1); nrows = size(x); ncols = 1
-      rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
-    end select
-
-    if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
-    end if
-
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
-
-    select rank(x)
-      rank(1)
-        call cast_column(x, numerical_data(:,1), locale, fmt, decimals)
-      rank(2)
-        do j = 1, ncols
-          call cast_column(x(:,j), numerical_data(:,j), locale, fmt, decimals)
-        end do
-    end select
-
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
-  end procedure to_text_${k}$
-#:if k in QUAD_KINDS
-#endif
-#:endif
-
-#:endfor
-
-#:for k in INT_KINDS
-  module procedure to_text_${k}$
-    type(String)                      :: text_file
-    type(String), allocatable, target :: cells(:,:)
-    type(String), pointer             :: numerical_data(:,:)
-
-    integer :: nrows, ncols, j
-    logical :: header_present
-
-    j=0; header_present=.false.
-
-    select rank(x)
-      rank(1); nrows = size(x); ncols = 1
-      rank(2); nrows = size(x, dim=1); ncols = size(x, dim=2)
-    end select
-
-    if ( present(header) ) header_present = len(header) /= 0
-    if ( header_present ) nrows = nrows + 1
-
-    allocate( cells(nrows,ncols), stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    if ( header_present ) then
-      select rank(x)
-        rank(1)
-          cells(1,1)%buf = trim(header(1)); cells(1,1)%n = len(cells(1,1)%buf, kind=i64)
-        rank(2)
-          if ( size(header) == 1 ) then
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(1))//str(j); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          else
-            do j = 1, ncols
-              cells(1,j)%buf = trim(header(j)); cells(1,j)%n = len(cells(1,j)%buf, kind=i64)
-            end do
-          end if
-      end select
-    end if
-
-    numerical_data => cells
-    if ( header_present ) numerical_data => cells(2:,:)
-
-    select rank(x)
-      rank(1); call cast(x, numerical_data(:,1), fmt)
-      rank(2); call cast(x, numerical_data, fmt)
-    end select
-
-    call text_file%write_file(cells, file, NL, delim, .false., stat, errmsg, "text")
-  end procedure to_text_${k}$
-
-#:endfor
-
-  ! Reading Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-#:for k, r in COMPLEX_KINDS
-#:if k in QUAD_KINDS
-#ifdef IOFL_HAS_R128
-#:endif
-  module procedure from_text_${k}$
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-    logical, allocatable      :: blank(:,:)
-    integer                   :: first
-    real(${r}$)                 :: nan_part
-
-    nrows=0; ncols=0
-
-    call read_cells(text_file, file, len(im) == 0, cells, NL, delim, stat, errmsg, "text")
-
-    if ( stat /= 0 ) return
-
-    call text_file%empty()
-
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
-
-    if ( (nrows == 1) .and. header ) then
-      stat   = ARG_ERR
-      errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
-      return
-    end if
-
-    if ( present(column_names) ) column_names = cells(1,:)
-
-    select rank(into)
-      rank(1)
-        if ( ncols > 1 ) then
-          stat   = ARG_ERR
-          errmsg = 'Error reading file "'//file//'". Data has more than one column but actual argument is a '//&
-                   "one-dimensional array. Try reading into a two-dimensional array instead."
-          return
-        end if
-      rank(2)
-        continue
-    end select
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
+      do j = 1, ncols
+        if ( size(header) > 1 ) then
+          call write_cell(writer, trim(header(j)), j == ncols, .true.)
+        else if ( rank(x) == 2 ) then
+          call write_cell(writer, trim(header(1))//str(j), j == ncols, .true.)
+        else if ( (nrows == 0) .and. (len_trim(header(1)) == 0) ) then
+          call write_cell(writer, QQUOTE//QQUOTE, .true., .false.)       ! An empty last row would read as a blank line
         else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
+          call write_cell(writer, trim(header(1)), .true., .true.)
         end if
-      rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
-        end if
-    end select
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, locale=locale, fmt=fmt, im=im, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, locale=locale, fmt=fmt, im=im, stat=cell_stat)
-        end if
-    end select
-
-    if ( any(cell_stat /= 0) ) then
-      nan_part = ieee_value(0e0_${r}$, ieee_quiet_nan)
-      blank = is_blank(cells)
-      first = 1
-      if ( header ) first = 2
-
-      select rank(into)
-        rank(1)
-          where ( blank(first:,1) ) into = cmplx(nan_part, nan_part, kind=${r}$)
-        rank(2)
-          where ( blank(first:,:) ) into = cmplx(nan_part, nan_part, kind=${r}$)
-      end select
-
-      where ( blank ) cell_stat = 0
-    end if
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
-  end procedure from_text_${k}$
-#:if k in QUAD_KINDS
-#endif
-#:endif
-
-#:endfor
-
-#:for k in REAL_KINDS
-#:if k in QUAD_KINDS
-#ifdef IOFL_HAS_R128
-#:endif
-  module procedure from_text_${k}$
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-    logical, allocatable      :: blank(:,:)
-    integer                   :: first, col
-
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
-    if ( stat /= 0 ) return
-
-    call text_file%empty()
-
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
-
-    if ( (nrows == 1) .and. header ) then
-      stat   = ARG_ERR
-      errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
-      return
-    end if
-
-    if ( present(column_names) ) column_names = cells(1,:)
-
-    select rank(into)
-      rank(1)
-        if ( ncols > 1 ) then
-          stat   = ARG_ERR
-          errmsg = 'Error reading file "'//file//'". Data has more than one column but actual argument is a '//&
-                   "one-dimensional array. Try reading into a two-dimensional array instead."
-          return
-        end if
-      rank(2)
-        continue
-    end select
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
-        end if
-      rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
-        end if
-    end select
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    first = 1
-    if ( header ) first = 2
-
-    select rank(into)
-      rank(1)
-        call cast_cells(cells(first:,1), into, locale, fmt, cell_stat(first:,1))
-      rank(2)
-        do col = 1, ncols
-          call cast_cells(cells(first:,col), into(:,col), locale, fmt, cell_stat(first:,col))
-        end do
-    end select
-
-    if ( any(cell_stat /= 0) ) then
-      blank = is_blank(cells)
-
-      select rank(into)
-        rank(1)
-          where ( blank(first:,1) ) into = ieee_value(0e0_${k}$, ieee_quiet_nan)
-        rank(2)
-          where ( blank(first:,:) ) into = ieee_value(0e0_${k}$, ieee_quiet_nan)
-      end select
-
-      where ( blank ) cell_stat = 0
-    end if
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
-  end procedure from_text_${k}$
-#:if k in QUAD_KINDS
-#endif
-#:endif
-
-#:endfor
-
-#:for k in INT_KINDS
-  module procedure from_text_${k}$
-    type(String)              :: text_file
-    type(String), allocatable :: cells(:,:)
-    integer                   :: nrows, ncols
-    integer, allocatable      :: cell_stat(:,:)
-
-    nrows=0; ncols=0
-
-    call text_file%read_file(file, cells, NL, delim, stat, errmsg, "text")
-
-    if ( stat /= 0 ) return
-
-    call text_file%empty()
-
-    nrows = size(cells, dim=1); ncols = size(cells, dim=2)
-
-    if ( (nrows == 1) .and. header ) then
-      stat   = ARG_ERR
-      errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
-      return
-    end if
-
-    if ( present(column_names) ) column_names = cells(1,:)
-
-    select rank(into)
-      rank(1)
-        if ( ncols > 1 ) then
-          stat   = ARG_ERR
-          errmsg = 'Error reading file "'//file//'". Data has more than one column but actual argument is a '//&
-                   "one-dimensional array. Try reading into a two-dimensional array instead."
-          return
-        end if
-      rank(2)
-        continue
-    end select
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          allocate( into(nrows-1), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows), stat=stat, errmsg=errmsg )
-        end if
-      rank(2)
-        if ( header ) then
-          allocate( into(nrows-1,ncols), stat=stat, errmsg=errmsg )
-        else
-          allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
-        end if
-    end select
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    allocate( cell_stat(nrows,ncols), source=0, stat=stat, errmsg=errmsg )
-
-    if ( stat /= 0 ) then
-      stat = ALLOC_ERR; return
-    end if
-
-    select rank(into)
-      rank(1)
-        if ( header ) then
-          call cast(cells(2:,1), into, fmt, stat=cell_stat(2:,1))
-        else
-          call cast(cells(:,1), into, fmt, stat=cell_stat(:,1))
-        end if
-      rank(2)
-        if ( header ) then
-          call cast(cells(2:,:), into, fmt, stat=cell_stat(2:,:))
-        else
-          call cast(cells, into, fmt, stat=cell_stat)
-        end if
-    end select
-
-    call report_cells(file, cells, cell_stat, stat, errmsg)
-  end procedure from_text_${k}$
-
-#:endfor
-
-  pure subroutine report_cells(file, cells, cell_stat, stat, errmsg)
-    character(len=*), intent(in)    :: file
-    type(String),     intent(in)    :: cells(:,:)
-    integer,          intent(in)    :: cell_stat(:,:)
-    integer,          intent(inout) :: stat
-    character(len=*), intent(inout) :: errmsg
-
-    integer :: location(2)
-
-    if ( all(cell_stat == 0) ) return
-
-    location = findloc(cell_stat /= 0, .true.)
-    stat     = READ_ERR
-    errmsg   = 'Error reading file "'//file//'". Invalid number "'//cells(location(1),location(2))%as_str()// &
-               '" at row '//str(location(1))//", column "//str(location(2))//"."
-  end subroutine report_cells
-
-  pure function is_blank(cells) result(blank)
-    type(String), intent(in) :: cells(:,:)
-    logical, allocatable     :: blank(:,:)
-
-    integer :: row, col
-
-    allocate( blank(size(cells, dim=1),size(cells, dim=2)) )
-
-    do col = 1, size(cells, dim=2)
-      do row = 1, size(cells, dim=1)
-        blank(row,col) = verify(cells(row,col)%buf(:cells(row,col)%n), SPACE//TAB//CR//LF) == 0
       end do
+    end if
+
+    ! A number needs quotes only with an unusual delimiter or imaginary unit
+    check = number_needs_check(writer%special, ${"LOCALES(1)" if is_int else "locale"}$, ${"im" if is_complex else "EMPTY_STR"}$)
+#:if is_complex
+    pair  = (len_trim(im) == 0)
+#:endif
+
+    col = 1; written = 0_i64
+
+    do while ( written < total )
+      n = int(min(total - written, int(MOST_CELLS, i64)))
+
+      select rank(x)
+        rank(1)
+          do i = 1, n
+#:if is_complex
+            numbers(2*i-1) = real(x(int(written)+i), kind=${r}$); numbers(2*i) = aimag(x(int(written)+i))
+#:else
+            numbers(i) = ${"int(x(int(written)+i), kind=i64)" if is_int else "x(int(written)+i)"}$
+#:endif
+          end do
+        rank(2)
+          row = int(written/ncols) + 1; j = col
+
+          do i = 1, n
+#:if is_complex
+            numbers(2*i-1) = real(x(row,j), kind=${r}$); numbers(2*i) = aimag(x(row,j))
+#:else
+            numbers(i) = ${"int(x(row,j), kind=i64)" if is_int else "x(row,j)"}$
+#:endif
+            j = j + 1
+
+            if ( j > ncols ) then
+              j = 1; row = row + 1
+            end if
+          end do
+      end select
+
+#:if is_int
+      call format_numbers(numbers(:n), int(bit_size(0_${k}$)), fmt, texts, lengths)
+#:else
+      call format_numbers(numbers(:n*PARTS), locale, fmt, decimals, texts, lengths)
+#:endif
+
+      do i = 1, n
+        ends_row = (col == ncols)
+#:if is_complex
+
+        if ( (lengths(2*i-1) == 0) .or. (lengths(2*i) == 0) ) then
+          call write_cell(writer, str(cmplx(numbers(2*i-1), numbers(2*i), kind=${r}$), ${args}$, im), &
+                          ends_row, check .and. (.not. pair))
+        else
+          associate ( re => texts(2*i-1)(:lengths(2*i-1)), im_part => texts(2*i)(:lengths(2*i)) )
+            if ( pair ) then
+              length = len(re) + len(im_part) + 3
+              cell(1:1) = "("
+              cell(2:len(re)+1) = re
+              cell(len(re)+2:len(re)+2) = merge(SEMICOLON, COMMA, locale == "EU")
+              cell(len(re)+3:length-1) = im_part
+              cell(length:length) = ")"
+            else
+              plus   = (fmt == "z") .or. (.not. ieee_is_negative(numbers(2*i)))
+              length = len(re)
+              cell(:length) = re
+
+              if ( plus ) then
+                length = length + 1; cell(length:length) = "+"
+              end if
+
+              cell(length+1:length+len(im_part)) = im_part
+              length = length + len(im_part)
+              cell(length+1:length+len(im)) = im
+              length = length + len(im)
+            end if
+          end associate
+
+          call write_cell(writer, cell(:length), ends_row, check .and. (.not. pair))
+        end if
+#:else
+
+        if ( lengths(i) > 0 ) then
+          call write_cell(writer, texts(i)(:lengths(i)), ends_row, check)
+#:if not is_int
+        else
+          call write_cell(writer, str(numbers(i), ${args}$), ends_row, check)
+#:endif
+        end if
+#:endif
+
+        col = col + 1
+        if ( ends_row ) col = 1
+      end do
+
+      written = written + n
     end do
-  end function is_blank
+
+    call close_writer(writer, stat, errmsg)
+  end procedure to_text_${k}$
+#:if k in QUAD_KINDS
+#endif
+#:endif
+
+#:endfor
+  ! Reading Procedures ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+#:for k, r in COMPLEX_KINDS + [(k, k) for k in REAL_KINDS + INT_KINDS]
+#:set args = {"c": "locale, fmt, im", "r": "locale, fmt", "i": "fmt"}[k[0]]
+#:if k in QUAD_KINDS
+#ifdef IOFL_HAS_R128
+#:endif
+  module procedure from_text_${k}$
+    type(String)     :: text_file, cell
+    type(cell_table) :: cells
+    integer          :: skip, nrows, ncols, col, bad(2)
+
+    call find_cells(text_file, file, ${"len(im) == 0" if k.startswith("c") else ".false."}$, delim, cells, stat, errmsg)
+    if ( stat /= 0 ) return
+
+    skip = 0
+    if ( header ) skip = 1
+
+    nrows = cells%nrows - skip; ncols = cells%ncols
+
+    if ( nrows == 0 ) then
+      stat   = ARG_ERR
+      errmsg = 'Error reading file "'//file//'". File read with one line, but header was specified as present.'
+      return
+    end if
+
+    if ( present(column_names) ) then
+      allocate( column_names(ncols) )
+
+      do col = 1, ncols
+        call get_cell(text_file%buf(:text_file%n), cells, 1, col, column_names(col))
+      end do
+    end if
+
+    select rank(into)
+      rank(1)
+        if ( ncols > 1 ) then
+          stat   = ARG_ERR
+          errmsg = 'Error reading file "'//file//'". Data has more than one column but actual argument is a '//&
+                   "one-dimensional array. Try reading into a two-dimensional array instead."
+          return
+        end if
+
+        allocate( into(nrows), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_${k}$(text_file%buf(:text_file%n), cells, skip, nrows, 1, ${args}$, into, bad)
+        end if
+      rank(2)
+        allocate( into(nrows,ncols), stat=stat, errmsg=errmsg )
+
+        if ( stat == 0 ) then
+          call read_numbers_${k}$(text_file%buf(:text_file%n), cells, skip, nrows, ncols, ${args}$, into, bad)
+        end if
+    end select
+
+    if ( stat /= 0 ) then
+      stat = ALLOC_ERR; return
+    end if
+
+    if ( bad(1) > 0 ) then
+      call get_cell(text_file%buf(:text_file%n), cells, bad(1), bad(2), cell)
+      stat   = READ_ERR
+      errmsg = 'Error reading file "'//file//'". Invalid number "'//cell%buf(:cell%n)//'" at row '// &
+               str(bad(1))//", column "//str(bad(2))//"."
+    end if
+  end procedure from_text_${k}$
+#:if k in QUAD_KINDS
+#endif
+#:endif
+
+#:endfor
+
+  pure function number_needs_check(special, locale, im) result(needed)
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Finds whether the text of a number can have a `special` character in it.
+    !-------------------------------------------------------------------------------------------------------------------
+    logical,          intent(in) :: special(0:255)
+    character(len=*), intent(in) :: locale, im
+    logical                      :: needed
+
+    character(len=*), parameter :: IN_NUMBERS = "0123456789+-abcdefxNInf"
+
+    integer :: i
+
+    needed = special(iachar(merge(COMMA, POINT, locale == "EU")))
+
+    do i = 1, len(IN_NUMBERS)
+      needed = needed .or. special(iachar(IN_NUMBERS(i:i)))
+    end do
+
+    do i = 1, len(im)
+      needed = needed .or. special(iand(ichar(im(i:i)), 255))
+    end do
+  end function number_needs_check
 end submodule io_text

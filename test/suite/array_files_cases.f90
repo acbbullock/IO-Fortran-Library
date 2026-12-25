@@ -2,7 +2,7 @@ module array_files_cases
   !---------------------------------------------------------------------------------------------------------------------
   !! `to_file` and `from_file` with text files: errors, empty cells, quoting, and round trips.
   !---------------------------------------------------------------------------------------------------------------------
-  use, intrinsic :: iso_fortran_env, only: int64, real32, real64
+  use, intrinsic :: iso_fortran_env, only: int8, int16, int32, int64, real32, real64, compiler_version
   use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_is_nan, ieee_positive_inf, ieee_negative_inf
   use io_fortran_lib, only: String, str, cast, to_file, from_file, IOFL_LF, IOFL_CR, IOFL_TAB, IOFL_ARG_ERR, &
                             IOFL_READ_ERR, operator(==), operator(/=), operator(>)
@@ -25,6 +25,10 @@ contains
     call suite%add("from_file_overflow_location", from_file_overflow_location)
     call suite%add("from_file_many_cells_match_cast", from_file_many_cells_match_cast)
     call suite%add("from_file_many_cells_eu", from_file_many_cells_eu)
+    call suite%add("from_file_many_complex_cells", from_file_many_complex_cells)
+    call suite%add("from_file_exact_values", from_file_exact_values)
+    call suite%add("from_file_integer_limits", from_file_integer_limits)
+    call suite%add("from_file_quotes_inside_numbers", from_file_quotes_inside_numbers)
     call suite%add("from_file_bad_cell_int", from_file_bad_cell_int)
     call suite%add("from_file_quoted_numbers", from_file_quoted_numbers)
     call suite%add("from_file_crlf", from_file_crlf)
@@ -73,6 +77,12 @@ contains
     call suite%add("to_file_matches_cast", to_file_matches_cast)
     call suite%add("to_file_matches_cast_rank1", to_file_matches_cast_rank1)
     call suite%add("to_file_matches_cast_complex", to_file_matches_cast_complex)
+    call suite%add("to_file_matches_cast_other_formats", to_file_matches_cast_other_formats)
+    call suite%add("to_file_matches_cast_edges", to_file_matches_cast_edges)
+    call suite%add("to_file_matches_cast_integers", to_file_matches_cast_integers)
+    call suite%add("to_file_quotes_numbers", to_file_quotes_numbers)
+    call suite%add("to_file_empty_arrays", to_file_empty_arrays)
+    call suite%add("to_file_larger_than_a_block", to_file_larger_than_a_block)
   end subroutine register_array_files
 
   subroutine from_file_missing()
@@ -145,7 +155,7 @@ contains
   end subroutine from_file_overflow_location
 
   subroutine from_file_many_cells_match_cast()
-    !! `from_file` reads many cells of a column in one statement. Each cell should still read as `cast` reads it alone,
+    !! `from_file` reads many cells in one statement. Each cell should still read as `cast` reads it alone,
     !! across chunks, with blanks, padding, every accepted form, a number too large for the kind, and a bad cell.
     integer, parameter            :: NROWS = 700
     character(len=:), allocatable :: file, content
@@ -237,6 +247,173 @@ contains
     call check(all(m2(:,1) == [(row + 0.5_real64, row = 1, NROWS)]), "The first column should be read.")
     call check(all(m2(:,2) == [(-row - 0.25_real64, row = 1, NROWS)]), "The second column should be read.")
   end subroutine from_file_many_cells_eu
+
+  subroutine from_file_many_complex_cells()
+    !! The parts of a complex number can be read in different ways: at once, together with other cells, or alone. Each
+    !! cell should still get both of its own parts, across chunks, and be zero if either part can't be read.
+    integer, parameter                      :: NROWS = 700
+    character(len=*), parameter             :: SHORT = ".5", LONG = ".12345678901234567890"
+    character(len=:), allocatable           :: file, content, re, im
+    character(len=512)                      :: msg
+    complex(real64), allocatable            :: pairs(:), sums(:)
+    complex(real64)                         :: expected(NROWS)
+    real(real64)                            :: parts(2)
+    integer                                 :: st, row
+
+    content = ""
+
+    do row = 1, NROWS
+      re = str(row)//SHORT; im = str(row+1)//SHORT
+      if ( mod(row, 2) == 0 ) re = str(row)//LONG
+      if ( mod(row, 3) == 0 ) im = str(row+1)//LONG
+
+      parts = [real(row, real64), real(row + 1, real64)] + 0.5_real64
+      if ( mod(row, 2) == 0 ) parts(1) = parts(1) - 0.5_real64 + 0.12345678901234567890_real64
+      if ( mod(row, 3) == 0 ) parts(2) = parts(2) - 0.5_real64 + 0.12345678901234567890_real64
+
+      if ( row == 300 ) im = "1e999"
+      if ( row == 400 ) re = "-1e999"
+      if ( (row == 300) .or. (row == 400) ) parts = 0.0_real64
+
+      expected(row) = cmplx(parts(1), parts(2), kind=real64)
+      content = content//re//"+"//im//"j"//IOFL_LF
+    end do
+
+    file = scratch(); st = 0; msg = ""
+    call write_raw(file//".csv", content)
+    call from_file(file//".csv", into=sums, im="j", stat=st, errmsg=msg)
+
+    call check(st /= 0, "The number too large for its kind should be reported.")
+    call check(index(msg, "row 300, column 1") > 0, "The message should name the first bad cell: "//trim(msg))
+    call check(size(sums) == NROWS, "Every row should be read.")
+    call check(all(abs(sums - expected) <= 1.0e-12_real64), "Each cell should get its own parts.")
+
+    call write_raw(file//"_pairs.csv", "(1.5,2.25)"//IOFL_LF//"( .5 , -3 ) "//IOFL_LF//"(nan,1)"//IOFL_LF// &
+                                       IOFL_LF//"(1e2,-inf)"//IOFL_LF)
+    call from_file(file//"_pairs.csv", into=pairs, stat=st)
+
+    call expect_equal(st, 0, "Pairs should read without error.")
+    call check(pairs(1) == (1.5_real64,2.25_real64), "A pair should be read.")
+    call check(pairs(2) == (0.5_real64,-3.0_real64), "Blanks around the parts should not matter.")
+    call check(ieee_is_nan(real(pairs(3))) .and. (aimag(pairs(3)) == 1.0_real64), "A part can be NaN.")
+    call check(ieee_is_nan(real(pairs(4))) .and. ieee_is_nan(aimag(pairs(4))), "Both parts of a blank cell are NaN.")
+    call check((real(pairs(5)) == 100.0_real64) .and. (aimag(pairs(5)) < -huge(1.0_real64)), "A part can be infinite.")
+  end subroutine from_file_many_complex_cells
+
+  subroutine from_file_exact_values()
+    !! The library reads most decimals itself, and every number should be the one nearest to the text, as the compiler's
+    !! own constants are. A number halfway between two goes to the even one.
+    character(len=60), parameter :: TEXTS(*) = [character(len=60) :: "0.1", "-12.34", "+.5", "7.", "1e22", "1E+23", &
+      "2.5d-3", "123456789.987654321", "0.30000000000000004", "1.50000000000000000e+000", "000000000000000000012.5", &
+      "9007199254740991", "9007199254740993", "-9007199254740995", "123456789012345678", "12345678901234567890", &
+      "9007199254740993.00000000", "1.7976931348623157e308", "2.2250738585072014e-308", "0e999", &
+      "0.0000000000000000000001", "0.1000000000000000055511151231257827021181583404541015625", &
+      "100000000000000000000000000000000", "16777217"]
+    real(real64), parameter :: VALUES(*) = [0.1_real64, -12.34_real64, 0.5_real64, 7.0_real64, 1e22_real64, &
+      1e23_real64, 2.5e-3_real64, 123456789.987654321_real64, 0.30000000000000004_real64, 1.5_real64, 12.5_real64, &
+      9007199254740991.0_real64, 9007199254740992.0_real64, -9007199254740996.0_real64, 123456789012345678.0_real64, &
+      12345678901234567890.0_real64, 9007199254740992.0_real64, 1.7976931348623157e308_real64, &
+      2.2250738585072014e-308_real64, 0.0_real64, 1e-22_real64, 0.1_real64, 1e32_real64, 16777217.0_real64]
+
+    ! Rounding to real64 first would give 1 for the last one: it's just above the point halfway to the next real32
+    character(len=20), parameter :: TEXTS32(*) = [character(len=20) :: "0.1", "3.4028235e38", "16777217", &
+      "16777219", "-12.34", "1.17549435e-38", "0.333333343", "8388608.5", "-8388609.50", "2101800000.00000", &
+      "21018e5", "1.00000005960464478"]
+    real(real32), parameter      :: VALUES32(*) = [0.1_real32, 3.4028235e38_real32, 16777216.0_real32, &
+      16777220.0_real32, -12.34_real32, 1.17549435e-38_real32, 0.333333343_real32, 8388608.0_real32, &
+      -8388610.0_real32, 2101799936.0_real32, 2101799936.0_real32, 1.00000012_real32]
+
+    character(len=:), allocatable :: file, content
+    real(real64), allocatable     :: x(:)
+    real(real32), allocatable     :: x32(:)
+    real(real64)                  :: value
+    real(real32)                  :: value32
+    integer                       :: i
+
+    file = scratch()
+
+    content = ""
+    do i = 1, size(TEXTS)
+      content = content//trim(TEXTS(i))//IOFL_LF
+    end do
+    call write_raw(file//".csv", content)
+    call from_file(file//".csv", into=x)
+
+    do i = 1, size(TEXTS)
+      call cast(trim(TEXTS(i)), into=value)
+      call check(x(i) == VALUES(i), "from_file should read the nearest real64 to "//trim(TEXTS(i))//".")
+      call check(value == VALUES(i), "cast should read the nearest real64 to "//trim(TEXTS(i))//".")
+    end do
+
+    content = ""
+    do i = 1, size(TEXTS32)
+      content = content//trim(TEXTS32(i))//IOFL_LF
+    end do
+    call write_raw(file//"_32.csv", content)
+    call from_file(file//"_32.csv", into=x32)
+
+    do i = 1, size(TEXTS32)
+      if ( (i == size(TEXTS32)) .and. (index(compiler_version(), "Intel") > 0) ) exit   ! ifx reads it as 1 itself
+      call cast(trim(TEXTS32(i)), into=value32)
+      call check(x32(i) == VALUES32(i), "from_file should read the nearest real32 to "//trim(TEXTS32(i))//".")
+      call check(value32 == VALUES32(i), "cast should read the nearest real32 to "//trim(TEXTS32(i))//".")
+    end do
+  end subroutine from_file_exact_values
+
+  subroutine from_file_integer_limits()
+    !! Every integer of a kind can be read, with any number of leading zeros, and the next one can't.
+    character(len=:), allocatable :: file
+    character(len=512)            :: msg
+    integer(int64), allocatable   :: k64(:)
+    integer(int8),  allocatable   :: k8(:,:)
+    integer                       :: st
+
+    file = scratch(); st = 0; msg = ""
+
+    call write_raw(file//".csv", "9223372036854775807"//IOFL_LF//"-9223372036854775808"//IOFL_LF// &
+                                 "+000000000000000000000042"//IOFL_LF//" -7 "//IOFL_LF)
+    call from_file(file//".csv", into=k64, stat=st)
+    call expect_equal(st, 0, "The limits of int64 should read without error.")
+    call check(all(k64 == [huge(1_int64), -huge(1_int64) - 1_int64, 42_int64, -7_int64]), &
+               "The limits of int64, and integers with zeros or blanks around them, should be read.")
+
+    call write_raw(file//".csv", "1"//IOFL_LF//"9223372036854775808"//IOFL_LF)
+    call from_file(file//".csv", into=k64, stat=st, errmsg=msg)
+    call check(st /= 0, "An integer too large for int64 should be an error.")
+    call check(index(msg, '"9223372036854775808" at row 2') > 0, "The message should name the cell: "//trim(msg))
+
+    call write_raw(file//".csv", "127,-128"//IOFL_LF//"0,-129"//IOFL_LF//"128,1"//IOFL_LF)
+    call from_file(file//".csv", into=k8, stat=st, errmsg=msg)
+    call check(st /= 0, "An integer too large for int8 should be an error.")
+    call check(index(msg, '"128" at row 3, column 1') > 0, "The first column's bad cell comes first: "//trim(msg))
+    call check(all(k8(1,:) == [127_int8, -127_int8 - 1_int8]), "The limits of int8 should be read.")
+  end subroutine from_file_integer_limits
+
+  subroutine from_file_quotes_inside_numbers()
+    !! A quoted cell can go on after its closing quote, or have quotes in it, so its text isn't a slice of the file.
+    character(len=:), allocatable :: file
+    character(len=512)            :: msg
+    type(String), allocatable     :: names(:)
+    real(real64), allocatable     :: x(:,:)
+    integer                       :: st
+
+    file = scratch(); st = 0; msg = ""
+
+    call write_raw(file//".csv", '"a ""b""","c"d'//IOFL_CR//IOFL_LF//'"1"5,"2.5" '//IOFL_CR//IOFL_LF// &
+                                 '"",""  '//IOFL_CR//IOFL_LF)
+    call from_file(file//".csv", into=x, column_names=names, stat=st)
+    call expect_equal(st, 0, "The numbers should read without error.")
+    call expect_equal(names(1)%as_str(), 'a "b"', "Two quotes in a quoted name stand for one.")
+    call expect_equal(names(2)%as_str(), "cd", "Text after the closing quote is part of the name.")
+    call check(all(x(1,:) == [15.0_real64, 2.5_real64]), "Text after the closing quote is part of the number.")
+    call check(all(ieee_is_nan(x(2,:))), "An empty quoted cell should read as NaN.")
+
+    call write_raw(file//".csv", '1,"2""5"'//IOFL_LF)
+    call from_file(file//".csv", into=x, stat=st, errmsg=msg)
+    call check(st /= 0, "A quote in a number should be an error.")
+    call check(index(msg, 'Invalid number "2"5" at row 1, column 2') > 0, &
+               "The message should have the cell's text: "//trim(msg))
+  end subroutine from_file_quotes_inside_numbers
 
   subroutine from_file_bad_cell_int()
     character(len=:), allocatable :: file
@@ -850,8 +1027,8 @@ contains
   end subroutine string_npy_stat
 
   subroutine to_file_matches_cast()
-    !! `to_file` formats `fmt="e"` numbers in chunks of 1024 (#91). The text must match `cast` of each number, across
-    !! chunk boundaries, with special values, in both locales, and with any `decimals`.
+    !! `to_file` formats numbers in chunks (#91, #115). The text must match `cast` of each number, across chunk
+    !! boundaries, with special values, in both locales, and with any `decimals`.
     real(real64), allocatable :: x(:,:)
     integer                   :: i, j
 
@@ -948,19 +1125,224 @@ contains
     end do
   end subroutine to_file_matches_cast_complex
 
-  subroutine expect_text_of_cast(x, locale, decimals)
+  subroutine to_file_matches_cast_other_formats()
+    !! The same with `fmt="f"`, whose numbers have different lengths, and with `fmt="z"`.
+    real(real64), allocatable :: x(:,:)
+    integer                   :: i, j, d
+
+    allocate( x(700,3) )
+    call random_number(x)
+
+    do j = 1, size(x, dim=2)
+      do i = 1, size(x, dim=1)
+        x(i,j) = (x(i,j) - 0.5_real64)*10.0_real64**(mod(7*i + 13*j, 31) - 12)
+        if ( mod(i, 50) == 0 ) x(i,j) = x(i,j)*10.0_real64**(mod(i, 500) - 250)
+      end do
+    end do
+
+    x(1,1) = ieee_value(x(1,1), ieee_quiet_nan)
+    x(2,1) = ieee_value(x(2,1), ieee_negative_inf)
+    x(3,1) = 0.0_real64
+    x(4,1) = -0.0_real64
+    x(5,1) = -1.0e-9_real64                                                                 ! "-0.00", or "0.00"
+    x(6,1) = huge(1.0_real64)
+    x(7,1) = -tiny(1.0_real64)
+
+    call expect_text_of_cast(x, "US", fmt="f")
+    call expect_text_of_cast(x, "EU", fmt="f")
+
+    do d = -1, 30, 3
+      call expect_text_of_cast(x, "US", d, "f")
+    end do
+
+    call expect_text_of_cast(x, "EU", 2, "f")
+    call expect_text_of_cast(x, "US", fmt="z")
+  end subroutine to_file_matches_cast_other_formats
+
+  subroutine to_file_matches_cast_edges()
+    !! Numbers at powers of ten, next to them, and halfway between two decimals, whose digits are easy to get wrong.
+    real(real64) :: x(41,6)
+    integer      :: i, d
+
+    do i = 1, size(x, dim=1)
+      x(i,1) = 10.0_real64**(i - 26)
+      x(i,2) = nearest(x(i,1), -1.0_real64)
+      x(i,3) = nearest(x(i,1), 1.0_real64)
+      x(i,4) = 7.0_real64*x(i,1)                                           ! 7.e-23 must not be rounded up to 1.e-22
+      x(i,5) = (2*i + 1)/8.0_real64                                        ! Halfway for 0 to 2 decimals
+      x(i,6) = nearest(1000*i + 0.5_real64, -1.0_real64)
+    end do
+
+    call expect_text_of_cast(x, "US", fmt="f")
+
+    do d = 0, 16, 2
+      call expect_text_of_cast(x, "US", d, "e")
+      call expect_text_of_cast(x, "US", d + 1, "e")
+      call expect_text_of_cast(x, "US", d, "f")
+    end do
+  end subroutine to_file_matches_cast_edges
+
+  subroutine to_file_matches_cast_integers()
+    !! Every kind of integer in both formats, with the largest and the most negative ones.
+    integer(int64) :: x(4,3)
+    integer        :: k
+    character(len=1) :: fmts(2) = ["i", "z"]
+
+    x = reshape([0_int64, -1_int64, 1_int64, 10_int64, -10_int64, 99_int64, huge(0_int64), -huge(0_int64), &
+                 -huge(0_int64) - 1_int64, 100_int64, -128_int64, 127_int64], [4,3])
+
+    do k = 1, size(fmts)
+      call expect_integers(fmts(k))
+    end do
+
+  contains
+
+    subroutine expect_integers(fmt)
+      character(len=*), intent(in) :: fmt
+
+      type(String)                  :: cells(4,3)
+      character(len=:), allocatable :: file, expected
+      integer(int32)                :: x32(4,3)
+      integer(int16)                :: x16(4,3)
+      integer(int8)                 :: x8(4,3)
+      integer                       :: i, j
+
+      file = scratch()//".csv"
+
+      call to_file(x, file=file, header=["n"], fmt=fmt)
+      call cast(x, into=cells, fmt=fmt)
+      expected = "n1,n2,n3"//IOFL_LF//text_of(cells)
+      call check(read_raw(file) == expected, "int64 with fmt "//fmt//".")
+
+      do j = 1, 3
+        do i = 1, 4
+          x32(i,j) = int(max(min(x(i,j), int(huge(0_int32), int64)), -int(huge(0_int32), int64) - 1), int32)
+          x16(i,j) = int(max(min(x(i,j), int(huge(0_int16), int64)), -int(huge(0_int16), int64) - 1), int16)
+          x8(i,j)  = int(max(min(x(i,j), int(huge(0_int8), int64)), -int(huge(0_int8), int64) - 1), int8)
+        end do
+      end do
+
+      call to_file(x32, file=file, fmt=fmt)
+      call cast(x32, into=cells, fmt=fmt)
+      call check(read_raw(file) == text_of(cells), "int32 with fmt "//fmt//".")
+
+      call to_file(x16, file=file, fmt=fmt)
+      call cast(x16, into=cells, fmt=fmt)
+      call check(read_raw(file) == text_of(cells), "int16 with fmt "//fmt//".")
+
+      call to_file(x8, file=file, fmt=fmt)
+      call cast(x8, into=cells, fmt=fmt)
+      call check(read_raw(file) == text_of(cells), "int8 with fmt "//fmt//".")
+    end subroutine expect_integers
+
+    function text_of(cells) result(text)
+      type(String), intent(in)      :: cells(:,:)
+      character(len=:), allocatable :: text
+
+      integer :: i, j
+
+      text = ""
+
+      do i = 1, size(cells, dim=1)
+        do j = 1, size(cells, dim=2)
+          text = text//cells(i,j)%as_str()
+          if ( j < size(cells, dim=2) ) text = text//","
+        end do
+
+        text = text//IOFL_LF
+      end do
+    end function text_of
+  end subroutine to_file_matches_cast_integers
+
+  subroutine to_file_quotes_numbers()
+    !! A number or header with a character of the delimiter in it is quoted, and a pair in parentheses never is.
+    character(len=:), allocatable :: file
+    complex(real64)               :: z(1,2)
+
+    file = scratch()//".csv"
+
+    call to_file(reshape([1.5_real64, 20.0_real64], [1,2]), file=file, header=["a.b","c d"], delim=".", &
+                 fmt="f", decimals=1)
+    call check(read_raw(file) == '"a.b".c d'//IOFL_LF//'"1.5"."20.0"'//IOFL_LF, "Delimiter in every number.")
+
+    call to_file(reshape([12, 34, 51], [1,3]), file=file, delim="1")
+    call check(read_raw(file) == '"12"1341"51"'//IOFL_LF, "Delimiter in some integers.")
+
+    call to_file(reshape([12, 34], [1,2]), file=file, header=['q"', "r "], delim="")
+    call check(read_raw(file) == '"q"""r'//IOFL_LF//"1234"//IOFL_LF, "Empty delimiter.")
+
+    z(1,1) = (1.0_real64,2.0_real64); z(1,2) = (3.0_real64,-4.0_real64)
+
+    call to_file(z, file=file, header=["(a,b)","c,d  "], fmt="f", decimals=1)
+    call check(read_raw(file) == '(a,b),"c,d"'//IOFL_LF//"(1.0,2.0),(3.0,-4.0)"//IOFL_LF, "Pairs.")
+
+    call to_file(z, file=file, delim="+", fmt="f", decimals=1, im="j")
+    call check(read_raw(file) == '"1.0+2.0j"+3.0-4.0j'//IOFL_LF, "Delimiter in a sum.")
+
+    call to_file(z, file=file, fmt="f", decimals=1, im=",")
+    call check(read_raw(file) == '"1.0+2.0,","3.0-4.0,"'//IOFL_LF, "Delimiter as the imaginary unit.")
+  end subroutine to_file_quotes_numbers
+
+  subroutine to_file_empty_arrays()
+    !! Arrays without rows leave only the header, and arrays without columns leave an empty file with any delimiter.
+    character(len=:), allocatable :: file
+    real(real64)                  :: x(3,2)
+    character(len=512)            :: msg
+    integer                       :: st
+
+    file = scratch()//".csv"; x = 1.0_real64
+
+    call to_file(x(1:0,:), file=file, header=["a","b"], stat=st, errmsg=msg)
+    call expect_equal(st, 0, "No rows.")
+    call check(read_raw(file) == "a,b"//IOFL_LF, "No rows should leave the header.")
+
+    call to_file(x(1:0,1), file=file, header=[" "], stat=st, errmsg=msg)
+    call expect_equal(st, 0, "No rows and a blank header.")
+    call check(read_raw(file) == '""'//IOFL_LF, "A blank header should be quoted, as an empty line would be skipped.")
+
+    call to_file(x(:,1:0), file=file, delim="; ", stat=st, errmsg=msg)
+    call expect_equal(st, 0, "No columns: "//trim(msg))
+    call expect_equal(len(read_raw(file)), 0, "No columns should leave an empty file.")
+  end subroutine to_file_empty_arrays
+
+  subroutine to_file_larger_than_a_block()
+    !! `to_file` writes a file in blocks of about a million characters. This one has three, and a header longer than
+    !! the block that a small file gets.
+    integer, allocatable          :: x(:,:), y(:,:)
+    character(len=:), allocatable :: file, long
+    integer                       :: i
+
+    file = scratch()//".csv"
+    x = reshape([(i*7919 - 1000000000, i = 1, 240000)], [40000,6])
+
+    call to_file(x, file=file)
+    call from_file(file, into=y)
+    call check(all(shape(y) == shape(x)), "The shape should survive.")
+    if ( all(shape(y) == shape(x)) ) call check(all(y == x), "The numbers should survive.")
+    call check(len(read_raw(file)) > 2*2**20, "The file should have three blocks.")
+
+    long = repeat("name", 500)
+    call to_file([5], file=file, header=[long])
+    call check(read_raw(file) == long//IOFL_LF//"5"//IOFL_LF, "A long header should be written whole.")
+  end subroutine to_file_larger_than_a_block
+
+  subroutine expect_text_of_cast(x, locale, decimals, fmt)
     real(real64),     intent(in)           :: x(:,:)
     character(len=*), intent(in)           :: locale
     integer,          intent(in), optional :: decimals
+    character(len=*), intent(in), optional :: fmt
 
-    character(len=:), allocatable :: file, text, expected, cell, delim
+    character(len=:), allocatable :: file, text, expected, cell, delim, fmt_
     integer                       :: i, j, pos
+
+    fmt_ = "e"
+    if ( present(fmt) ) fmt_ = fmt
 
     file  = scratch()//".csv"
     delim = ","
     if ( locale == "EU" ) delim = ";"
 
-    call to_file(x, file=file, locale=locale, decimals=decimals)
+    call to_file(x, file=file, locale=locale, fmt=fmt_, decimals=decimals)
     text = read_raw(file)
 
     allocate( character(len=len(text)) :: expected )
@@ -968,12 +1350,12 @@ contains
 
     do i = 1, size(x, dim=1)
       do j = 1, size(x, dim=2)
-        call cast(x(i,j), into=cell, locale=locale, fmt="e", decimals=decimals)
+        call cast(x(i,j), into=cell, locale=locale, fmt=fmt_, decimals=decimals)
         if ( j < size(x, dim=2) ) cell = cell//delim
         if ( j == size(x, dim=2) ) cell = cell//IOFL_LF
 
         if ( pos + len(cell) > len(expected) ) then
-          call check(.false., "The file is shorter than the text of cast, locale "//locale//"."); return
+          call check(.false., "The file is shorter than the text of cast, fmt "//fmt_//", locale "//locale//"."); return
         end if
 
         expected(pos+1:pos+len(cell)) = cell
@@ -981,7 +1363,8 @@ contains
       end do
     end do
 
-    call expect_equal(pos, len(text), "the length of the file, locale "//locale)
-    call check(text == expected, "The file should hold the text of cast for each number, locale "//locale//".")
+    call expect_equal(pos, len(text), "the length of the file, fmt "//fmt_//", locale "//locale)
+    call check(text == expected, "The file should hold the text of cast for each number, fmt "//fmt_//", locale "// &
+                                 locale//".")
   end subroutine expect_text_of_cast
 end module array_files_cases

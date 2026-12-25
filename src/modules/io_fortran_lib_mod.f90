@@ -74,6 +74,9 @@ module io_fortran_lib
   integer, parameter :: IOFL_ALLOC_ERR = 3 !! `stat` after a failed allocation
   integer, parameter :: IOFL_ARG_ERR   = 4 !! `stat` after an invalid argument
 
+  integer, parameter :: TEXT_WIDTH = 64  ! Longest text of a number from format_numbers
+  integer, parameter :: MOST_TEXTS = 512 ! Most numbers to give format_numbers at once
+
   integer, parameter :: READ_ERR  = IOFL_READ_ERR  ! Internal names of the error codes
   integer, parameter :: WRITE_ERR = IOFL_WRITE_ERR
   integer, parameter :: ALLOC_ERR = IOFL_ALLOC_ERR
@@ -154,6 +157,29 @@ module io_fortran_lib
       procedure, pass(substring)    :: write_string
       procedure, pass(self), public :: read_line
   end type String
+
+  type :: cell_table
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Private type for where the cells of a text are. In row-major order, cell `k` is `text(first(k):final(k))`. A
+    !! quoted cell with escaped quotes, or with text after its closing quote, isn't a slice of the text: its `first(k)`
+    !! is minus the position of its opening quote, and `get_cell` gives its text.
+    !-------------------------------------------------------------------------------------------------------------------
+    integer(i64), allocatable :: first(:), final(:)
+    integer                   :: nrows = 0, ncols = 0
+  end type cell_table
+
+  type :: cell_writer
+    !-------------------------------------------------------------------------------------------------------------------
+    !! Private type for writing a text file a cell at a time. The text is collected in `block(:n)` and written when the
+    !! block is full. After an error, `stat` and `errmsg` keep it and nothing more is written.
+    !-------------------------------------------------------------------------------------------------------------------
+    character(len=:), allocatable :: block, delim
+    integer(i64)                  :: n = 0_i64
+    integer                       :: unit = 0, stat = 0
+    logical                       :: pairs = .false.             ! Text in parentheses is a pair, and is never quoted
+    logical                       :: special(0:255) = .false.              ! Characters that a cell needs quotes for
+    character(len=1024)           :: errmsg = ""
+  end type cell_writer
 
   interface                                                                                ! Submodule io_string_methods
     !-------------------------------------------------------------------------------------------------------------------
@@ -472,17 +498,57 @@ module io_fortran_lib
       character(len=*), intent(in), optional :: format
     end subroutine write_file
 
-    recursive module subroutine read_cells(self, file, pairs, cell_array, row_separator, column_separator, &
-                                           stat, errmsg, format)
-      class(String),    intent(inout)                      :: self
-      character(len=*), intent(in)                         :: file
-      logical,          intent(in)                         :: pairs
-      type(String),     intent(out), optional, allocatable :: cell_array(:,:)
-      character(len=*), intent(in),  optional      :: row_separator, column_separator
-      integer,          intent(out), optional, target      :: stat
-      character(len=*), intent(out), optional, target      :: errmsg
-      character(len=*), intent(in), optional :: format
-    end subroutine read_cells
+    recursive module subroutine find_cells(self, file, pairs, column_separator, cells, stat, errmsg)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Reads a text file into `self` and finds its cells, without making a `String` for each one. With `pairs`,
+      !! separators in a cell that starts with a parenthesis are data up to the closing one.
+      !-----------------------------------------------------------------------------------------------------------------
+      type(String),     intent(inout) :: self
+      character(len=*), intent(in)    :: file
+      logical,          intent(in)    :: pairs
+      character(len=*), intent(in)    :: column_separator
+      type(cell_table), intent(out)   :: cells
+      integer,          intent(out)   :: stat
+      character(len=*), intent(inout) :: errmsg
+    end subroutine find_cells
+
+    pure recursive module subroutine get_cell(text, cells, row, col, cell)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Sets `cell` to the text of one of the `cells` of `text`.
+      !-----------------------------------------------------------------------------------------------------------------
+      character(len=*), intent(in)    :: text
+      type(cell_table), intent(in)    :: cells
+      integer,          intent(in)    :: row, col
+      type(String),     intent(inout) :: cell
+    end subroutine get_cell
+
+    recursive module subroutine open_writer(writer, file, delim, pairs, most)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Opens a text file to write cells to, replacing it if it exists. `most` is about how much text there will be.
+      !-----------------------------------------------------------------------------------------------------------------
+      type(cell_writer), intent(out) :: writer
+      character(len=*),  intent(in)  :: file, delim
+      logical,           intent(in)  :: pairs
+      integer(i64),      intent(in)  :: most
+    end subroutine open_writer
+
+    recursive module subroutine write_cell(writer, text, ends_row, check)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Writes a cell and the separator after it. With `check`, a cell is quoted if it has a special character.
+      !-----------------------------------------------------------------------------------------------------------------
+      type(cell_writer), intent(inout) :: writer
+      character(len=*),  intent(in)    :: text
+      logical,           intent(in)    :: ends_row, check
+    end subroutine write_cell
+
+    recursive module subroutine close_writer(writer, stat, errmsg)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Writes what is left, closes the file, and gives the first error there was.
+      !-----------------------------------------------------------------------------------------------------------------
+      type(cell_writer), intent(inout) :: writer
+      integer,           intent(out)   :: stat
+      character(len=*),  intent(inout) :: errmsg
+    end subroutine close_writer
 
     recursive module subroutine write_cells(self, pairs, cell_array, file, row_separator, column_separator, &
                                             append, &
@@ -508,16 +574,45 @@ module io_fortran_lib
       logical,          intent(in) :: handled
     end subroutine stop_if_unhandled
 
-    recursive module subroutine find_file(file, action, exists, stat, errmsg)
+    recursive module subroutine open_file(file, purpose, unit, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Finds out whether a file exists. With flang, it is an error if it does but may not be opened for `action`,
-      !! which is `"read"`, `"write"` or `"readwrite"`: flang 23 deletes a file that it fails to open.
+      !! Opens a file as a stream of bytes. `purpose` is one of
+      !!
+      !! * `"read"`, for a file that exists
+      !! * `"replace"`, to write a new file in place of any old one
+      !! * `"append"`, to write at the end of a file, or to a new one
+      !! * `"update"`, to read and write a file that exists
+      !! * `"create"`, to read and write a file that doesn't exist yet
       !-----------------------------------------------------------------------------------------------------------------
-      character(len=*), intent(in)    :: file, action
-      logical,          intent(out)   :: exists
-      integer,          intent(out)   :: stat
+      character(len=*), intent(in)    :: file, purpose
+      integer,          intent(out)   :: unit, stat
       character(len=*), intent(inout) :: errmsg
-    end subroutine find_file
+    end subroutine open_file
+
+    module subroutine flush_written(unit, stat, errmsg)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Sends what was written to the system, unless `stat` already says that writing it failed. flang 23 only reports
+      !! a full disk here, and another `write` would end the program, so this has to follow every `write` to a file.
+      !! With gfortran it does nothing.
+      !-----------------------------------------------------------------------------------------------------------------
+      integer,          intent(in)    :: unit
+      integer,          intent(inout) :: stat
+      character(len=*), intent(inout) :: errmsg
+    end subroutine flush_written
+
+    module subroutine close_written(unit, stat, errmsg, file, start)
+      !-----------------------------------------------------------------------------------------------------------------
+      !! Closes a file after the last `write` to it, whose status is `stat`, and checks that everything arrived. The
+      !! file must end where the last `write` did. If anything failed, `stat` becomes `WRITE_ERR` and `errmsg` has the
+      !! message of the first error. After an append, `file` is the name of the file and `start` the position where
+      !! writing started.
+      !-----------------------------------------------------------------------------------------------------------------
+      integer,          intent(in)           :: unit
+      integer,          intent(inout)        :: stat
+      character(len=*), intent(inout)        :: errmsg
+      character(len=*), intent(in), optional :: file
+      integer(i64),     intent(in), optional :: start
+    end subroutine close_written
 
     module subroutine close_quietly(unit)
       !-----------------------------------------------------------------------------------------------------------------
@@ -1470,67 +1565,45 @@ module io_fortran_lib
 
   end interface cast
 
-  interface cast_column                                                                          ! Submodule io_internal
+  interface format_numbers                                                                       ! Submodule io_internal
     !-------------------------------------------------------------------------------------------------------------------
-    !! Private interface for casting a column of numbers into `String` cells, with the same text as `cast`. With
-    !! `fmt="e"`, one internal `write` formats a chunk of numbers, which is much faster than a `write` for each one.
+    !! Private interface for the text of up to `MOST_TEXTS` numbers, which is what `str` gives for each of them. It's
+    !! `texts(i)(:lengths(i))`, or `lengths(i)` is zero if it's too long for that, as only `fmt="f"` can make it.
     !-------------------------------------------------------------------------------------------------------------------
 #ifdef IOFL_HAS_R128
-    recursive module subroutine cast_column_c128(x, into, locale, fmt, decimals, im)
-      complex(r128),    intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-      character(len=*), intent(in)           :: im
-    end subroutine cast_column_c128
+    pure recursive module subroutine format_numbers_r128(x, locale, fmt, decimals, texts, lengths)
+      real(r128),                 intent(in)           :: x(:)
+      character(len=*),          intent(in)           :: locale, fmt
+      integer,                   intent(in), optional :: decimals
+      character(len=TEXT_WIDTH), intent(inout)        :: texts(:)
+      integer,                   intent(out)          :: lengths(:)
+    end subroutine format_numbers_r128
 #endif
 
-    recursive module subroutine cast_column_c64(x, into, locale, fmt, decimals, im)
-      complex(r64),    intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-      character(len=*), intent(in)           :: im
-    end subroutine cast_column_c64
+    pure recursive module subroutine format_numbers_r64(x, locale, fmt, decimals, texts, lengths)
+      real(r64),                 intent(in)           :: x(:)
+      character(len=*),          intent(in)           :: locale, fmt
+      integer,                   intent(in), optional :: decimals
+      character(len=TEXT_WIDTH), intent(inout)        :: texts(:)
+      integer,                   intent(out)          :: lengths(:)
+    end subroutine format_numbers_r64
 
-    recursive module subroutine cast_column_c32(x, into, locale, fmt, decimals, im)
-      complex(r32),    intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-      character(len=*), intent(in)           :: im
-    end subroutine cast_column_c32
+    pure recursive module subroutine format_numbers_r32(x, locale, fmt, decimals, texts, lengths)
+      real(r32),                 intent(in)           :: x(:)
+      character(len=*),          intent(in)           :: locale, fmt
+      integer,                   intent(in), optional :: decimals
+      character(len=TEXT_WIDTH), intent(inout)        :: texts(:)
+      integer,                   intent(out)          :: lengths(:)
+    end subroutine format_numbers_r32
 
-#ifdef IOFL_HAS_R128
-    recursive module subroutine cast_column_r128(x, into, locale, fmt, decimals)
-      real(r128),       intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-    end subroutine cast_column_r128
-#endif
-
-    recursive module subroutine cast_column_r64(x, into, locale, fmt, decimals)
-      real(r64),       intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-    end subroutine cast_column_r64
-
-    recursive module subroutine cast_column_r32(x, into, locale, fmt, decimals)
-      real(r32),       intent(in)           :: x(:)
-      type(String),     intent(inout)        :: into(:)
-      character(len=*), intent(in)           :: locale
-      character(len=*), intent(in)           :: fmt
-      integer,          intent(in), optional :: decimals
-    end subroutine cast_column_r32
-
-  end interface cast_column
+    pure recursive module subroutine format_numbers_i64(x, bits, fmt, texts, lengths)
+      integer(i64),              intent(in)    :: x(:)
+      integer,                   intent(in)    :: bits                          ! Of the integers' own kind
+      character(len=*),          intent(in)    :: fmt
+      character(len=TEXT_WIDTH), intent(inout) :: texts(:)
+      integer,                   intent(out)   :: lengths(:)
+    end subroutine format_numbers_i64
+  end interface format_numbers
 
   interface join                                                                               ! Submodule io_join_split
     !-------------------------------------------------------------------------------------------------------------------
@@ -2394,38 +2467,109 @@ module io_fortran_lib
 
   end interface from_text
 
-  interface cast_cells                                                                           ! Submodule io_internal
+  interface read_numbers                                                                         ! Submodule io_internal
     !-------------------------------------------------------------------------------------------------------------------
-    !! Private interface for reading a column of cells into numbers, with the same results as the elemental `cast`. It
-    !! reads many cells in one statement, because each internal `read` costs more than the number it reads.
+    !! Private interface for reading the `cells` of `text`, after `skip` header rows, into an array of numbers, with the
+    !! same results as `cast`. Blank cells of real and complex numbers read as NaN. A cell that isn't a number reads as
+    !! zero, and `bad` is the row and column of the first one in array element order, or zero if there is none.
     !-------------------------------------------------------------------------------------------------------------------
 #ifdef IOFL_HAS_R128
-    recursive module subroutine cast_cells_r128(cells, into, locale, fmt, cell_stat)
-      type(String),     intent(in)  :: cells(:)
-      real(r128),       intent(out) :: into(:)
-      character(len=*), intent(in)  :: locale
-      character(len=*), intent(in)  :: fmt
-      integer,          intent(out) :: cell_stat(:)
-    end subroutine cast_cells_r128
+    pure recursive module subroutine read_numbers_c128(text, cells, skip, nrows, ncols, locale, fmt, im, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt, im
+      complex(r128),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_c128
 #endif
 
-    recursive module subroutine cast_cells_r64(cells, into, locale, fmt, cell_stat)
-      type(String),     intent(in)  :: cells(:)
-      real(r64),       intent(out) :: into(:)
-      character(len=*), intent(in)  :: locale
-      character(len=*), intent(in)  :: fmt
-      integer,          intent(out) :: cell_stat(:)
-    end subroutine cast_cells_r64
+    pure recursive module subroutine read_numbers_c64(text, cells, skip, nrows, ncols, locale, fmt, im, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt, im
+      complex(r64),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_c64
 
-    recursive module subroutine cast_cells_r32(cells, into, locale, fmt, cell_stat)
-      type(String),     intent(in)  :: cells(:)
-      real(r32),       intent(out) :: into(:)
-      character(len=*), intent(in)  :: locale
-      character(len=*), intent(in)  :: fmt
-      integer,          intent(out) :: cell_stat(:)
-    end subroutine cast_cells_r32
+    pure recursive module subroutine read_numbers_c32(text, cells, skip, nrows, ncols, locale, fmt, im, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt, im
+      complex(r32),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_c32
 
-  end interface cast_cells
+
+#ifdef IOFL_HAS_R128
+    pure recursive module subroutine read_numbers_r128(text, cells, skip, nrows, ncols, locale, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt
+      real(r128),        intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_r128
+#endif
+
+    pure recursive module subroutine read_numbers_r64(text, cells, skip, nrows, ncols, locale, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt
+      real(r64),        intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_r64
+
+    pure recursive module subroutine read_numbers_r32(text, cells, skip, nrows, ncols, locale, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: locale, fmt
+      real(r32),        intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_r32
+
+
+    pure recursive module subroutine read_numbers_i64(text, cells, skip, nrows, ncols, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: fmt
+      integer(i64),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_i64
+
+    pure recursive module subroutine read_numbers_i32(text, cells, skip, nrows, ncols, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: fmt
+      integer(i32),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_i32
+
+    pure recursive module subroutine read_numbers_i16(text, cells, skip, nrows, ncols, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: fmt
+      integer(i16),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_i16
+
+    pure recursive module subroutine read_numbers_i8(text, cells, skip, nrows, ncols, fmt, into, bad)
+      character(len=*), intent(in)  :: text
+      type(cell_table), intent(in)  :: cells
+      integer,          intent(in)  :: skip, nrows, ncols
+      character(len=*), intent(in)  :: fmt
+      integer(i8),     intent(out) :: into(nrows,ncols)
+      integer,          intent(out) :: bad(2)
+    end subroutine read_numbers_i8
+
+  end interface read_numbers
 
   interface to_binary                                                                              ! Submodule io_binary
     !-------------------------------------------------------------------------------------------------------------------
@@ -2603,12 +2747,14 @@ module io_fortran_lib
 
   interface                                                                                        ! Submodule io_binary
 #ifdef IOFL_HAS_R128
-    module subroutine write_flat_c128(unit, x, n, stat, errmsg)
+    module subroutine write_flat_c128(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       complex(r128), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2627,12 +2773,14 @@ module io_fortran_lib
     end subroutine read_flat_c128
 #endif
 
-    module subroutine write_flat_c64(unit, x, n, stat, errmsg)
+    module subroutine write_flat_c64(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       complex(r64), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2650,12 +2798,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_c64
 
-    module subroutine write_flat_c32(unit, x, n, stat, errmsg)
+    module subroutine write_flat_c32(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       complex(r32), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2674,12 +2824,14 @@ module io_fortran_lib
     end subroutine read_flat_c32
 
 #ifdef IOFL_HAS_R128
-    module subroutine write_flat_r128(unit, x, n, stat, errmsg)
+    module subroutine write_flat_r128(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       real(r128), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2698,12 +2850,14 @@ module io_fortran_lib
     end subroutine read_flat_r128
 #endif
 
-    module subroutine write_flat_r64(unit, x, n, stat, errmsg)
+    module subroutine write_flat_r64(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       real(r64), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2721,12 +2875,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_r64
 
-    module subroutine write_flat_r32(unit, x, n, stat, errmsg)
+    module subroutine write_flat_r32(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       real(r32), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2744,12 +2900,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_r32
 
-    module subroutine write_flat_i64(unit, x, n, stat, errmsg)
+    module subroutine write_flat_i64(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       integer(i64), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2767,12 +2925,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_i64
 
-    module subroutine write_flat_i32(unit, x, n, stat, errmsg)
+    module subroutine write_flat_i32(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       integer(i32), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2790,12 +2950,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_i32
 
-    module subroutine write_flat_i16(unit, x, n, stat, errmsg)
+    module subroutine write_flat_i16(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       integer(i16), intent(in)    :: x(n)
       integer,          intent(out)   :: stat
@@ -2813,12 +2975,14 @@ module io_fortran_lib
       character(len=*), intent(inout) :: errmsg
     end subroutine read_flat_i16
 
-    module subroutine write_flat_i8(unit, x, n, stat, errmsg)
+    module subroutine write_flat_i8(unit, header, x, n, stat, errmsg)
       !-----------------------------------------------------------------------------------------------------------------
-      !! Writes a contiguous array to a stream unit as one block. A caller passes each rank of an assumed-rank array
-      !! here, rather than writing it inside `select rank`, where gfortran moves one element at a time (#93).
+      !! Writes `header` and then a contiguous array, as one block, to a stream unit. A caller passes each rank of an
+      !! assumed-rank array here, rather than writing it inside `select rank`, where gfortran moves one element at a
+      !! time (#93).
       !-----------------------------------------------------------------------------------------------------------------
       integer,          intent(in)    :: unit
+      character(len=*), intent(in)    :: header
       integer(i64),     intent(in)    :: n
       integer(i8), intent(in)    :: x(n)
       integer,          intent(out)   :: stat

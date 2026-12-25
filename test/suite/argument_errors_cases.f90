@@ -4,7 +4,7 @@ module argument_errors_cases
   !! opened. Each check is written once in a template and repeated for every kind, so one kind per check is enough.
   !---------------------------------------------------------------------------------------------------------------------
   use, intrinsic :: iso_fortran_env, only: real64, int32
-  use io_fortran_lib, only: String, to_file, from_file, echo, IOFL_ARG_ERR, IOFL_READ_ERR, IOFL_WRITE_ERR
+  use io_fortran_lib, only: String, to_file, from_file, npz_names, echo, IOFL_ARG_ERR, IOFL_READ_ERR, IOFL_WRITE_ERR
   use test_support, only: test_suite, check, expect_equal, scratch, write_raw, read_raw
   implicit none (type, external)
   private
@@ -27,6 +27,7 @@ contains
     call suite%add("header_only_line_stat", header_only_line_stat)
     call suite%add("binary_missing_stat", binary_missing_stat)
     call suite%add("missing_directory_stat", missing_directory_stat)
+    call suite%add("missing_file_messages", missing_file_messages)
     call suite%add("failed_read_keeps_file", failed_read_keeps_file)
     call suite%add("failed_write_keeps_file", failed_write_keeps_file)
   end subroutine register_argument_errors
@@ -160,6 +161,32 @@ contains
     call expect_equal(st, IOFL_WRITE_ERR, "echo.")
   end subroutine missing_directory_stat
 
+  subroutine missing_file_messages()
+    !! Every procedure that reads says that a file doesn't exist in the same way.
+    real(real64), allocatable :: x(:)
+    type(String), allocatable :: names(:)
+    type(String)              :: s
+    character(len=512)        :: msg
+    integer                   :: st
+
+    call from_file(scratch()//".csv", into=x, stat=st, errmsg=msg);              call expect_missing("A text file.")
+    call from_file(scratch()//".npy", into=x, stat=st, errmsg=msg);              call expect_missing("A .npy file.")
+    call from_file(scratch()//".npz", into=x, name="x", stat=st, errmsg=msg);    call expect_missing("A .npz archive.")
+    call npz_names(scratch()//".npz", names, stat=st, errmsg=msg);               call expect_missing("npz_names.")
+    call s%read_file(scratch()//".txt", stat=st, errmsg=msg);                    call expect_missing("read_file.")
+
+  contains
+
+    subroutine expect_missing(what)
+      character(len=*), intent(in) :: what
+
+      call expect_equal(st, IOFL_READ_ERR, what)
+      call check(index(msg, 'Error reading file "'//scratch()) == 1, what//" The message names it: "//trim(msg))
+      call check(index(msg, "No such file exists.") > 0, what//" The message says why: "//trim(msg))
+      msg = ""
+    end subroutine expect_missing
+  end subroutine missing_file_messages
+
   subroutine failed_read_keeps_file()
     !! flang deletes a file that it fails to open, so the library must not let it try. Where permissions don't stop the
     !! read, as for root or on Windows, it succeeds or fails for another reason, and the file must still be there.
@@ -184,6 +211,10 @@ contains
 
       call chmod(file, "644")
       call check(read_raw(file) == "12345678", "The file should be unchanged: "//file)
+
+      if ( (EXTENSIONS(i) == ".dat") .and. (st /= 0) ) then
+        call check(index(msg, "ermission") > 0, "The message should say why the file can't be read: "//trim(msg))
+      end if
     end do
   end subroutine failed_read_keeps_file
 
@@ -217,6 +248,7 @@ contains
 
     integer :: status, cmdstat
 
+    status = 0                                                              ! gfortran reads it
     call execute_command_line("chmod "//mode//" "//file, wait=.true., exitstat=status, cmdstat=cmdstat)
   end subroutine chmod
 end module argument_errors_cases

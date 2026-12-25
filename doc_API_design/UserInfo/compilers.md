@@ -54,6 +54,12 @@ code, so they can affect programs that use it:
   as an internal file, such as `write(text, "(*(es27.16e3))") x`, can
   corrupt memory and crash the program when a later write is shorter than
   an earlier one. Write to a substring, `text(:)`, instead.
+* `ifx` 2025.3 to 2026.3: reading a decimal of 17 or more digits into a
+  `real64` variable gives a number one bit off for about one text in
+  5,000, such as `0.000815535957270680791269`. This also affects
+  `from_file` and `cast`, which leave most long decimals to the compiler.
+  A `real64` number written with 17 or 18 significant digits, as `to_file`
+  does by default, still reads back exactly.
 * `flang` 23: when `open` fails for a file that exists, such as one that the
   program may not read or write, `flang` deletes the file. The library
   checks the permissions before it opens a file, so `to_file`, `from_file`,
@@ -66,6 +72,11 @@ code, so they can affect programs that use it:
   `select case` or `cycle`) uses stack memory that isn't freed until the
   procedure returns, so a long loop can end with a segmentation fault. Do
   the assignment in a procedure of its own instead.
+* `gfortran` 16, and probably earlier: when a disk is full, `close` returns
+  without closing the file or freeing its buffer, if there is still text or
+  data in it. `to_file`, `write_file` and `echo` report the error, but they
+  can't prevent this either. A program that keeps trying, such as one that
+  writes a log, will have too many files open after about 1,000 errors.
 * `gfortran` on Windows (MinGW with the Universal C Runtime, any version):
   formatted I/O reads freed memory, so a program that does a lot of it,
   such as one that converts many numbers with `str`, `String` or `cast`,

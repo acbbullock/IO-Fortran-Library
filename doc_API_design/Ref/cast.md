@@ -44,9 +44,8 @@ call cast(x, into [, locale, fmt, decimals, im])
 @note While [str](str.html) and [String](String.html) return values
 which may be used flexibly inside of string expressions, `cast` may be
 used as above to write directly to variables. When converting large
-amounts of data to strings, `cast` may be up to 2x faster than the
-functional alternatives since the total number of string allocations is
-reduced by at least half, all else being equal.
+amounts of data to strings, `cast` may be up to 1.5x faster than the
+functional alternatives, since it makes fewer copies of each string.
 
 ### Casting strings to numeric variables
 

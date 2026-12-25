@@ -5790,7 +5790,7 @@ submodule (io_fortran_lib) io_file
           return
       end select
 
-      call read_cells(text_file, file, .false., cells, NL, delim_, stat_, errmsg_, "text")
+      call text_file%read_file(file, cells, NL, delim_, stat_, errmsg_, "text")
 
       if ( stat_ == 0 ) then
         nrows = size(cells, dim=1); ncols = size(cells, dim=2)
@@ -5911,7 +5911,7 @@ submodule (io_fortran_lib) io_file
 
       delim_ = optval(delim, default_delim(file, US_LOCALE))
 
-      call read_cells(text_file, file, .false., cells, NL, delim_, stat_, errmsg_, "text")
+      call text_file%read_file(file, cells, NL, delim_, stat_, errmsg_, "text")
 
       if ( stat_ == 0 ) then
         nrows = size(cells, dim=1); ncols = size(cells, dim=2)
@@ -5999,7 +5999,7 @@ submodule (io_fortran_lib) io_file
 
       delim_ = optval(delim, default_delim(file, US_LOCALE))
 
-      call read_cells(text_file, file, .false., cells, NL, delim_, stat_, errmsg_, "text")
+      call text_file%read_file(file, cells, NL, delim_, stat_, errmsg_, "text")
 
       if ( stat_ == 0 ) then
         nrows = size(cells, dim=1); ncols = size(cells, dim=2)

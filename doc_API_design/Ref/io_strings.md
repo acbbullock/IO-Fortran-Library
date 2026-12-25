@@ -41,6 +41,10 @@ elementally. Other characters, including bytes outside ASCII, are
 unchanged. For `character`, the result has the same length as
 `string`; for `String`, it is a `String`.
 
+@note With `ifx` and `flang`, the `character` result is kept on the
+stack, so `to_upper` and `to_lower` can end with a segmentation fault for
+text of several MiB. Pass a `String` instead, which has no such limit.
+
 ### to_lower
 
 ```fortran

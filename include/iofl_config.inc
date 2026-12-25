@@ -10,8 +10,8 @@
 #  endif
 #endif
 !
-! IOFL_ASK_BEFORE_OPEN makes find_file ask whether a file may be opened, since flang 23 deletes a file that it fails to
-! open. It is left out for the compilers known not to need it.
+! IOFL_ASK_BEFORE_OPEN makes open_file ask whether it may open a file before it tries, since flang 23 deletes a file
+! that it fails to open. Asking takes time, so it is left out for the compilers known not to need it.
 #if !defined(__GFORTRAN__) && !defined(__INTEL_COMPILER) && !defined(__INTEL_LLVM_COMPILER)
 #  define IOFL_ASK_BEFORE_OPEN
 #endif
