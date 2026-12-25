@@ -14,7 +14,7 @@ affiliations:
   - name: Los Alamos National Laboratory, Los Alamos, New Mexico, United States
     index: 1
     ror: 01e41cf67
-date: 9 November 2026
+date: 25 December 2026
 bibliography: paper.bib
 ---
 
@@ -100,10 +100,10 @@ The interface follows from three decisions:
    stops the program with a message.
 3. **Standard Fortran 2018 only** [@iso2018]. Arrays of any rank are passed as assumed-rank dummy arguments and
    dispatched with `select rank`. The specific procedures for each type, kind and rank are generated from templates
-   with the Fypp preprocessor [@fypp]: about 10,000 lines of templates are the single source of 24,000 lines of
+   with the Fypp preprocessor [@fypp]: about 10,000 lines of templates are the single source of 30,000 lines of
    Fortran.
 
-**Portability and correctness.** About 300 test cases run in continuous integration:
+**Portability and correctness.** About 330 test cases run in continuous integration:
 
 - **Compilers:** gfortran 13 to 16, Intel ifx and LLVM flang.
 - **Platforms:** x86-64 and ARM64 Linux, macOS, Windows, and big-endian s390x Linux.
@@ -113,33 +113,39 @@ Compiler bugs found along the way are reduced to small programs, worked around i
 
 **Performance.** A benchmark program compares each operation with plain Fortran that does the same work without the
 library's checks, and it verifies that every result is exact (\autoref{tab:bench}). The benchmarks, added in version
-2.2, showed where the library cost more than it should. Version 2.3 removed most of those gaps without changing any
-output. Three changes illustrate the trade-offs:
+2.2, showed where the library cost more than it should. Versions 2.3 and 2.4 closed most of those gaps, and the library
+now writes a CSV file three to six times as fast as plain formatted output. Four changes illustrate the trade-offs:
 
 - **Block transfers.** With gfortran, writing an assumed-rank array inside `select rank` was three to five times
   slower than plain stream output. Contiguous arrays are now passed to a helper with an explicit-shape dummy argument
   and transferred as one block.
-- **Chunked formatting.** Numbers are formatted a column at a time, in chunks of 1024 with one internal `write`,
-  instead of one `write` per number.
+- **Number conversion in Fortran.** The compilers' runtime libraries took most of the time spent on text files. The
+  library now finds the digits of `real32` and `real64` numbers itself, with integer arithmetic and a table of powers of
+  ten. It reads most decimals of up to 15 digits with one exact multiplication or division [@clinger1990]. Where these
+  methods can't be sure of the last digit or bit, it falls back on the compiler's own conversion.
+- **Text in blocks.** Text files are written in blocks and read without a `String` for each number. Writing now takes a
+  few MiB of memory for a file of any size, where it used to take several times the size of the file.
 - **Checksums in Fortran.** The CRC-32 of a `.npz` member is computed eight bytes per step with lookup tables
-  [@kounavis2008], in standard Fortran. This avoids depending on a compression library, at a cost of about 100 ms per
-  256 MiB written.
+  [@kounavis2008], in standard Fortran. This avoids depending on a compression library, at a cost of 150 to 230 ms
+  per 256 MiB written.
 
-| Operation | gfortran 16.2 | ifx 2026.2 | flang 23.1 |
+| Operation | gfortran 16.2 | ifx 2026.3 | flang 23.1 |
 |---|--:|--:|--:|
-| Write a CSV file | 5.1 → 1.2 | 5.7 → 2.0 | 4.4 → 1.7 |
-| Read a CSV file | 2.8 → 1.9 | 3.6 → 1.5 | 2.1 → 1.3 |
-| Write a `.npy` file | 5.6 → 1.0 | 1.0 → 1.2 | 0.9 → 0.8 |
-| Read a `.npy` file | 2.7 → 0.6 | 0.7 → 0.7 | 0.8 → 0.8 |
-| Write a `.npz` file | 12.2 → 2.0 | 7.8 → 3.0 | 3.8 → 1.6 |
-| Split a CSV file into cells | 1.2 → 1.0 | 4.3 → 4.4 | 7.3 → 4.7 |
+| Write a CSV file | 4.8 → 0.17 | 5.5 → 0.30 | 4.3 → 0.24 |
+| Read a CSV file | 2.8 → 0.94 | 3.4 → 0.95 | 2.1 → 1.2 |
+| Convert numbers to text | 2.4 → 0.15 | 3.3 → 0.57 | 3.3 → 0.47 |
+| Convert text to numbers | 1.2 → 1.1 | 2.5 → 1.3 | 1.2 → 1.3 |
+| Split a CSV file into cells | 1.1 → 1.1 | 5.3 → 4.6 | 6.3 → 3.4 |
+| Write a `.npy` file | 4.7 → 0.90 | 0.90 → 0.90 | 1.0 → 1.0 |
+| Read a `.npy` file | 2.4 → 0.65 | 0.68 → 0.69 | 0.84 → 0.84 |
+| Write a `.npz` file | 11.0 → 2.4 | 7.1 → 2.8 | 3.7 → 1.9 |
 
-Table: The library's time divided by plain Fortran's (1.0 is the same speed), in version 2.2 → version 2.3, at
+Table: The library's time divided by plain Fortran's (1.0 is the same speed), in version 2.2 → version 2.4, at
 `-O2`. The text files hold 10^6^ `real64` values as 20,000 rows of 50. The binary files hold 2^25^ `real64` values.
 \label{tab:bench}
 
-The overhead that remains in the text routines comes from work that plain Fortran skips. The library checks each
-value, so that bad input is reported with its position, and it stores each cell as its own `String`.
+The largest gap left is splitting a CSV file into cells with ifx and flang. Each cell is a `String` with its own
+allocation, while the plain version copies the text into a fixed-length `character` array.
 
 # Research impact statement
 
@@ -161,19 +167,23 @@ reproducible benchmark above. In December 2026, the library was accepted into th
 
 # AI usage disclosure
 
-<!-- TODO(author): JOSS requires this section to be complete and accurate. Check every statement, and confirm the
-1.x sentence. -->
+<!-- TODO(author): JOSS requires this section to be complete and accurate. Check every statement. Only you can confirm
+these: the 1.x sentence, that you reviewed the changes in every 2.x release up to 2.4.0, and that you reviewed and
+revised the final text of this paper. -->
 
 - **Versions 1.0 to 1.3 (2022–2024)** were written by the author without generative AI.
-- **Versions 2.0 to 2.3.1 (November and December 2026)** were developed with Claude Code, using Anthropic's Claude
-  Opus 5.5 model up to version 2.3.0 and Claude Opus 5.6 for version 2.3.1. The tool wrote code, tests,
-  continuous-integration configuration, documentation and changelog entries under the author's direction. Commits it
+- **Versions 2.0 to 2.4.0 (November and December 2026)** were developed with Claude Code, using Anthropic's Claude
+  Opus 5.5 model up to version 2.3.0 and Claude Opus 5.6 from version 2.3.1 on. The tool wrote code, tests,
+  continuous-integration configuration, documentation and changelog entries under the author's direction. For version
+  2.4, it also measured where the time went and proposed the changes, and the author chose which to make. Commits it
   contributed carry a `Co-Authored-By` trailer that names the model.
 - **Design decisions** were made by the author. These include the scope of each release, the error-handling policy,
   the `.npz` interface and the set of supported compilers.
 - **Review and verification.** The author reviewed the changes, and every change went through a pull request. A pull
-  request was merged only after the full test suite passed on three compilers and six platforms. Files were checked
-  with NumPy, and performance claims were checked with the benchmark program, which verifies its results exactly.
+  request was merged only after the test suite passed in continuous integration, with three compilers on Linux and two
+  each on macOS and Windows. A few were merged without one or both Apple Silicon jobs, when the hosting service had no
+  machine free for them. Files were checked with NumPy, and performance claims with the benchmark program, which
+  verifies its results exactly.
 - **This paper** was drafted with Claude Opus 5.5 and edited with Claude Opus 5.6, both in Claude Code, then reviewed
   and revised by the author.
 
